@@ -37,12 +37,28 @@ def db_env():
     connection = engine.connect()
     transaction = connection.begin()
     session = Session(connection, expire_on_commit=False)
+    # 共享开发库上 model_runs 可能已有真实调度写入的行（不是空表），
+    # 因此只断言本用例新增的行，不依赖整表计数（见 _new_rows）。
+    session.info["baseline_run_ids"] = set(session.scalars(select(ModelRun.model_run_id)))
+    session.info["baseline_cost_ids"] = set(session.scalars(select(LLMCostRecord.id)))
     try:
         yield session
     finally:
         session.close()
         transaction.rollback()
         engine.dispose()
+
+
+def _new_runs(session: Session) -> list[ModelRun]:
+    """本用例新增的 model_runs（排除执行前已存在的真实数据）。"""
+    base = session.info["baseline_run_ids"]
+    return [r for r in session.scalars(select(ModelRun)) if r.model_run_id not in base]
+
+
+def _new_costs(session: Session) -> list[LLMCostRecord]:
+    """本用例新增的 llm_cost_records（排除执行前已存在的真实数据）。"""
+    base = session.info["baseline_cost_ids"]
+    return [c for c in session.scalars(select(LLMCostRecord)) if c.id not in base]
 
 
 def _settings(**kwargs) -> Settings:
@@ -129,11 +145,11 @@ class TestTierAccounting:
         finally:
             httpx.Client = original  # type: ignore[assignment]
 
-        runs = list(db_env.scalars(select(ModelRun)))
+        runs = _new_runs(db_env)
         assert len(runs) == 1
         assert runs[0].model_id == "light-model"
 
-        costs = list(db_env.scalars(select(LLMCostRecord)))
+        costs = _new_costs(db_env)
         assert len(costs) == 1
         assert costs[0].tier == "TIER_LIGHT"
 
@@ -150,9 +166,9 @@ class TestTierAccounting:
         finally:
             httpx.Client = original  # type: ignore[assignment]
 
-        runs = list(db_env.scalars(select(ModelRun)))
+        runs = _new_runs(db_env)
         assert runs[0].model_id == "deep-model"
-        costs = list(db_env.scalars(select(LLMCostRecord)))
+        costs = _new_costs(db_env)
         assert costs[0].tier == "TIER_DEEP"
 
     def test_default_tier_is_standard(self, db_env: Session) -> None:
@@ -163,7 +179,7 @@ class TestTierAccounting:
         finally:
             httpx.Client = original  # type: ignore[assignment]
 
-        costs = list(db_env.scalars(select(LLMCostRecord)))
+        costs = _new_costs(db_env)
         assert costs[0].tier == "TIER_STANDARD"
 
     def test_degraded_tier_is_recorded_as_effective_tier(self, db_env: Session) -> None:
@@ -184,9 +200,9 @@ class TestTierAccounting:
         finally:
             httpx.Client = original  # type: ignore[assignment]
 
-        costs = list(db_env.scalars(select(LLMCostRecord)))
+        costs = _new_costs(db_env)
         assert costs[0].tier == "TIER_STANDARD", "落库的必须是实际生效的档位"
-        runs = list(db_env.scalars(select(ModelRun)))
+        runs = _new_runs(db_env)
         assert runs[0].model_id == "standard-model"
 
     def test_call_info_reports_degradation(self, db_env: Session) -> None:
@@ -281,7 +297,7 @@ class TestLocalFallback:
         assert call_info["provider"] == "cloud"
 
         # 本地那次失败也要记账（它同样消耗了资源）
-        runs = list(db_env.scalars(select(ModelRun).order_by(ModelRun.created_at)))
+        runs = sorted(_new_runs(db_env), key=lambda r: r.created_at)
         assert len(runs) == 2
         assert runs[0].provider == "local"
         assert runs[0].status == "FAILED"
