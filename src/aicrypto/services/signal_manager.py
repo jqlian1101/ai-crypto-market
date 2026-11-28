@@ -15,7 +15,7 @@ from uuid import uuid4
 from sqlalchemy import and_, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aicrypto.common.logger import get_logger
+from aicrypto.infrastructure.logging import get_logger
 from aicrypto.domain.evaluation.evaluation_spec import (
     REFERENCE_PRICE_MAX_STALENESS_SECONDS,
 )

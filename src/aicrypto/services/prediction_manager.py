@@ -15,7 +15,7 @@ from uuid import uuid4
 from sqlalchemy import and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aicrypto.common.logger import get_logger
+from aicrypto.infrastructure.logging import get_logger
 from aicrypto.infrastructure.database.models.evaluation import Prediction
 from aicrypto.infrastructure.database.models.report import AnalysisRunRecord
 
