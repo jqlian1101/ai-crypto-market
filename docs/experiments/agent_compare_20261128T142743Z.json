@@ -1,0 +1,34 @@
+[
+  {
+    "snapshot_id": "snap_20261128_E0DTNCGP97",
+    "as_of": "2026-11-28T09:20:36.749063+00:00",
+    "single": {
+      "ok": true,
+      "latency_ms": 5142,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "bias": "bearish",
+      "evidence_count": 4,
+      "error": null,
+      "extra": {}
+    },
+    "multi": {
+      "ok": true,
+      "latency_ms": 13205,
+      "input_tokens": 135311,
+      "output_tokens": 5795,
+      "cost_usd": 0.0,
+      "bias": "unavailable",
+      "evidence_count": 0,
+      "error": null,
+      "extra": {
+        "effective_tier": "TIER_STANDARD",
+        "degraded_reason": null,
+        "missing_agents": [],
+        "conflicts": 0
+      }
+    },
+    "verdict_match": false
+  }
+]

@@ -1,0 +1,37 @@
+[
+  {
+    "snapshot_id": "snap_20261128_E0DTNCGP97",
+    "as_of": "2026-11-28T09:20:36.749063+00:00",
+    "single": {
+      "ok": true,
+      "latency_ms": 5332,
+      "input_tokens": 32391,
+      "output_tokens": 1133,
+      "cost_usd": 0.0110769,
+      "bias": "bearish",
+      "evidence_count": 3,
+      "error": null,
+      "extra": {}
+    },
+    "multi": {
+      "ok": true,
+      "latency_ms": 14424,
+      "input_tokens": 134607,
+      "output_tokens": 5978,
+      "cost_usd": 0.0475557,
+      "bias": "bearish",
+      "evidence_count": 0,
+      "error": null,
+      "extra": {
+        "effective_tier": "TIER_STANDARD",
+        "master_summary": "仅 ohlcv 域一个独立来源可用（technical/regime 同源，不可叠加），derivatives、liquidity 全缺，structure Agent 缺失，risk Agent 无方向信号。ohlcv 内部趋势（EMA/MACD/RSI 全周期偏空、4h 状态 TREND_DOWN）与波动（1h/4h ATR 极低分位）存在张力，且快照 market_structure 显示 1h/4h/5m 均为 RANGE，故结论是「低波动偏空阴跌、非趋势加速」。confidence 按单独立来源并计入三项缺失校准为 0.38，不给概率覆盖，避免把同源证据包装为共识。",
+        "degraded_reason": null,
+        "missing_agents": [
+          "structure"
+        ],
+        "conflicts": 0
+      }
+    },
+    "verdict_match": true
+  }
+]

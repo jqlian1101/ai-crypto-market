@@ -1,0 +1,35 @@
+[
+  {
+    "snapshot_id": "snap_20261128_E0DTNCGP97",
+    "as_of": "2026-11-28T09:20:36.749063+00:00",
+    "single": {
+      "ok": true,
+      "latency_ms": 6523,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "bias": "bearish",
+      "evidence_count": 4,
+      "error": null,
+      "extra": {}
+    },
+    "multi": {
+      "ok": true,
+      "latency_ms": 13434,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "bias": "bearish",
+      "evidence_count": 0,
+      "error": null,
+      "extra": {
+        "effective_tier": "TIER_STANDARD",
+        "master_summary": "综合研判偏空但强度有限：ohlcv 域（技术面、结构、状态同源同 K 线，仅计 1 个独立来源）显示 4h/1h 缓跌、15m 已转下行、1650 支撑反复承压；衍生品与流动性两域全部 missing_data，无法交叉验证，故独立证据仅 1 个，置信度压低。关键分歧「1650 是筑底还是下跌中继」予以保留——5m/1h higher_lows 与反弹高点逐级下移同源冲突，不强行调和。方向判断为下行中继概率略占优，但若数据持续缺失，任何方向结论都需降级为待验证假设。",
+        "degraded_reason": null,
+        "missing_agents": [],
+        "conflicts": 0
+      }
+    },
+    "verdict_match": true
+  }
+]

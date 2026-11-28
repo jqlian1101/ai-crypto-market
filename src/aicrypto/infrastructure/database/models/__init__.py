@@ -3,6 +3,7 @@
 from aicrypto.infrastructure.database.models import (
     analysis,
     anomaly,
+    evaluation,
     market,
     notification,
     report,
@@ -10,4 +11,13 @@ from aicrypto.infrastructure.database.models import (
     system,
 )
 
-__all__ = ["analysis", "anomaly", "market", "notification", "report", "scheduler", "system"]
+__all__ = [
+    "analysis",
+    "anomaly",
+    "evaluation",
+    "market",
+    "notification",
+    "report",
+    "scheduler",
+    "system",
+]

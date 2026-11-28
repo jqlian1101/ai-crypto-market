@@ -156,6 +156,7 @@ class Settings(BaseSettings):
     MARKET_BOOK_DEPTH_LEVELS: int = Field(default=20, ge=1, le=100)
     MARKET_FUNDING_POLL_SECONDS: int = Field(default=600, ge=60)
     MARKET_TRADE_RETENTION_DAYS: int = Field(default=90, ge=1)
+    MARKET_BOOK_RETENTION_DAYS: int = Field(default=30, ge=1)
     CLOCK_SYNC_INTERVAL_SECONDS: int = Field(default=600, ge=60)
     CLOCK_SKEW_ALERT_MS: int = Field(default=5000, ge=0)
 
@@ -256,6 +257,7 @@ class Settings(BaseSettings):
     BACKUP_RETENTION_DAYS: int = Field(default=14, ge=1)
     BACKUP_RESTORE_DRILL_ENABLED: bool = Field(default=True)
     RETENTION_ENABLED: bool = Field(default=True)
+    RETENTION_INTERVAL_SECONDS: int = Field(default=86400, ge=60)
 
     # ---------------- 校验器 ----------------
     @model_validator(mode="before")

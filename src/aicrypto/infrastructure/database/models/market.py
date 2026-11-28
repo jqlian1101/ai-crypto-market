@@ -224,10 +224,44 @@ class MarketDataSyncRun(Base):
     )
 
 
+class MarketTradeMinuteFeature(Base):
+    """分钟级成交派生特征（PRD 27.3：原始成交 90 天后只留聚合特征）。
+
+    清理 ``market_trades`` 前，先把即将删除的分钟桶写入本表。
+    同一分钟桶重复聚合时以 ``ON CONFLICT DO UPDATE`` 覆盖，保证幂等。
+    """
+
+    __tablename__ = "market_trade_minute_features"
+    exchange: Mapped[str] = mapped_column(Text, nullable=False, default="binance")
+    market_type: Mapped[str] = mapped_column(Text, nullable=False)
+    symbol: Mapped[str] = mapped_column(Text, nullable=False)
+    minute_ts: Mapped[dt.datetime] = mapped_column(nullable=False)
+    trade_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    taker_buy_quantity: Mapped[Decimal] = mapped_column(QuantityType, nullable=False)
+    taker_sell_quantity: Mapped[Decimal] = mapped_column(QuantityType, nullable=False)
+    taker_buy_quote: Mapped[Decimal] = mapped_column(PriceType, nullable=False)
+    taker_sell_quote: Mapped[Decimal] = mapped_column(PriceType, nullable=False)
+    __table_args__ = (
+        pk(
+            "pk_market_trade_minute_features",
+            "exchange",
+            "market_type",
+            "symbol",
+            "minute_ts",
+        ),
+        desc_idx("idx_trade_minute_features_window", "symbol", "market_type", "minute_ts"),
+        ck(
+            "market_trade_minute_features_market_type",
+            "market_type IN ('SPOT','USDM_FUTURES')",
+        ),
+    )
+
+
 __all__ = [
     "DATA_QUALITY_STATES",
     "DETECTED_BY",
     "MARKET_TYPES",
+    "MarketTradeMinuteFeature",
     "SEVERITIES",
     "SOURCES",
     "TIMEFRAMES",

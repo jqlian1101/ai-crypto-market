@@ -235,6 +235,29 @@ class APSchedulerDaemon:
         )
         logger.info(f"已注册异动扫描任务: interval={interval}s")
 
+    def register_retention(self) -> None:
+        """注册数据保留清理任务（PRD 27.4 / 37.8，L-03 / L-04）。
+
+        受 ``RETENTION_ENABLED`` 控制：关闭时不注册。
+        任务通过 ``DistributedLock`` 保证多实例下只有一个执行。
+        """
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        cfg: Settings = self.settings
+        if not cfg.RETENTION_ENABLED:
+            logger.info("RETENTION_ENABLED=false，不注册数据保留任务")
+            return
+        interval = int(cfg.RETENTION_INTERVAL_SECONDS)
+        self.scheduler.add_job(
+            _execute_retention,
+            trigger=IntervalTrigger(seconds=interval),
+            id="retention",
+            name="[INTERVAL] retention",
+            args=("retention",),
+            replace_existing=True,
+        )
+        logger.info(f"已注册数据保留任务: interval={interval}s")
+
     def start(self) -> None:
         """启动调度器，进入前台运行（阻塞）。"""
         if not self.scheduler:
@@ -302,6 +325,34 @@ def _execute_anomaly_scan(job_id: str = "anomaly_scan") -> None:
         logger.error(f"异动扫描失败: job_id={job_id} error={exc}", exc_info=True)
 
 
+def _execute_retention(job_id: str = "retention") -> None:
+    """数据保留清理单次执行（PRD 27.4）。
+
+    - 分布式锁保证多实例下只有一个执行；
+    - 清理本身幂等，错过的周期补跑安全；
+    - 异常记录但不抛出，保证下一次触发仍执行。
+    """
+    from aicrypto.services.retention import run_retention
+    from aicrypto.services.scheduler_lock import DistributedLock
+
+    settings = get_settings()
+    with DistributedLock(job_id, timeout_seconds=900) as lock:
+        if not lock.acquired:
+            logger.info(f"未获得分布式锁，本轮跳过: job_id={job_id}")
+            return
+        try:
+            with session_scope(settings) as db:
+                result = run_retention(db, settings=settings)
+            logger.info(
+                f"数据保留完成: job_id={job_id} "
+                f"trades_aggregated_minutes={result.trades_aggregated_minutes} "
+                f"trades_deleted={result.trades_deleted} "
+                f"books_deleted={result.books_deleted}"
+            )
+        except Exception as exc:
+            logger.error(f"数据保留失败: job_id={job_id} error={exc}", exc_info=True)
+
+
 def _execute_scheduler_tick(job_id: str) -> None:
     """单次调度 tick 的执行函数——由 APScheduler 触发。
 
@@ -345,6 +396,7 @@ def main() -> int:
         daemon = APSchedulerDaemon(settings)
         daemon.load_and_register_jobs()
         daemon.register_anomaly_scan()
+        daemon.register_retention()
         daemon.start()
         return 0
     except Exception as exc:

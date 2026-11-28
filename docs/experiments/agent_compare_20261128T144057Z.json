@@ -1,0 +1,167 @@
+[
+  {
+    "snapshot_id": "snap_20261128_E0DTNCGP97",
+    "as_of": "2026-11-28T09:20:36.749063+00:00",
+    "single": {
+      "ok": true,
+      "latency_ms": 4866,
+      "input_tokens": 32391,
+      "output_tokens": 860,
+      "cost_usd": 0.0107493,
+      "bias": "bearish",
+      "evidence_count": 3,
+      "error": null,
+      "extra": {}
+    },
+    "multi": {
+      "ok": true,
+      "latency_ms": 15414,
+      "input_tokens": 135158,
+      "output_tokens": 5772,
+      "cost_usd": 0.0474738,
+      "bias": "unavailable",
+      "evidence_count": 0,
+      "error": null,
+      "extra": {
+        "effective_tier": "TIER_STANDARD",
+        "master_summary": "ETHUSDT 在 1652 附近，四个周期状态字段全为 TREND_DOWN、动量与均线排列偏空，但 1h/4h 结构判定为 RANGE（1632.88–1754.74），价格贴近区间下沿。方向偏空但仅由单一 ohlcv 来源支撑（技术、结构、状态同源不可叠加），衍生品与流动性均 missing，风险 Agent 仅声明缺口。关键分歧：状态字段给 TREND_DOWN，结构给 RANGE——我保留分歧，倾向「区间下沿的低波阴跌，非趋势加速」，置信度偏中低。",
+        "degraded_reason": null,
+        "missing_agents": [],
+        "conflicts": 0
+      }
+    },
+    "verdict_match": false
+  },
+  {
+    "snapshot_id": "snap_20261128_SC366NAKWK",
+    "as_of": "2026-11-28T09:20:20.120497+00:00",
+    "single": {
+      "ok": true,
+      "latency_ms": 5807,
+      "input_tokens": 32309,
+      "output_tokens": 993,
+      "cost_usd": 0.0108843,
+      "bias": "bearish",
+      "evidence_count": 3,
+      "error": null,
+      "extra": {}
+    },
+    "multi": {
+      "ok": true,
+      "latency_ms": 15143,
+      "input_tokens": 134804,
+      "output_tokens": 5817,
+      "cost_usd": 0.0474216,
+      "bias": "unavailable",
+      "evidence_count": 0,
+      "error": null,
+      "extra": {
+        "effective_tier": "TIER_STANDARD",
+        "master_summary": "方向上偏空但信号强度必须大幅打折：全部方向证据仅来自 ohlcv 单一来源域（技术面/结构/状态三者由同一批 K 线派生，不是三份独立支持），衍生品与流动性均 missing_data，事件风险亦无外部数据，独立来源实际只有 1 个。关键分歧予以保留：1h 结构仍标 UPTREND、现价 59543 已略跌破其摆动低点 59553.3，结构层内部矛盾，突破方向未确认。核心观察位为 59150.7（跌破则下探 58750）与 60243.1（站上则上行打开）。置信度仅因单一来源与三项数据缺失而定得偏低。",
+        "degraded_reason": null,
+        "missing_agents": [],
+        "conflicts": 0
+      }
+    },
+    "verdict_match": false
+  },
+  {
+    "snapshot_id": "snap_20261128_JZK08TAMZR",
+    "as_of": "2026-11-28T09:20:05.435565+00:00",
+    "single": {
+      "ok": true,
+      "latency_ms": 6742,
+      "input_tokens": 32392,
+      "output_tokens": 1248,
+      "cost_usd": 0.0112152,
+      "bias": "bearish",
+      "evidence_count": 4,
+      "error": null,
+      "extra": {}
+    },
+    "multi": {
+      "ok": true,
+      "latency_ms": 14737,
+      "input_tokens": 135340,
+      "output_tokens": 6078,
+      "cost_usd": 0.0478956,
+      "bias": "unavailable",
+      "evidence_count": 0,
+      "error": null,
+      "extra": {
+        "effective_tier": "TIER_STANDARD",
+        "master_summary": "ETH 现价约 1651，4 周期 OHLCV 同源指向下行背景，但结构层面 1h/4h/5m bias 仍为 RANGE，破位未获收盘确认，故方向判断为偏空而非确认下行。衍生品、流动性、基差全部缺失，quality 域仅为负向检查，独立来源实际只有 ohlcv 域 1 个，置信度因此压低。1h/4h ATR 分位 0.1/0.17 说明趋势信号承载力弱，短周期 5m 波动偏高易出假信号。关键分歧（趋势 vs 区间）予以保留：需收盘有效跌破 1632.88 才算确认，反之上站 1672.24 则转反弹结构。",
+        "degraded_reason": null,
+        "missing_agents": [],
+        "conflicts": 0
+      }
+    },
+    "verdict_match": false
+  },
+  {
+    "snapshot_id": "snap_20261128_TT5PVWJ5PP",
+    "as_of": "2026-11-28T09:19:56.432654+00:00",
+    "single": {
+      "ok": true,
+      "latency_ms": 7434,
+      "input_tokens": 32312,
+      "output_tokens": 1406,
+      "cost_usd": 0.0113808,
+      "bias": "bearish_neutral",
+      "evidence_count": 4,
+      "error": null,
+      "extra": {}
+    },
+    "multi": {
+      "ok": true,
+      "latency_ms": 12832,
+      "input_tokens": 134627,
+      "output_tokens": 5334,
+      "cost_usd": 0.0467889,
+      "bias": "unavailable",
+      "evidence_count": 0,
+      "error": null,
+      "extra": {
+        "effective_tier": "TIER_STANDARD",
+        "master_summary": "方向偏空但证据结构性贫弱：仅 ohlcv 一个独立数据域可用，衍生品与流动性域全部 missing，事件风险域为负向检查。ohlcv 域内部本身存在分歧——技术/状态偏空、4h 结构为 RANGE、1h 结构偏多——且同源不应重复计权。当前价位于 4h 区间中位（上沿 62206.9、下沿 58750），方向性不强。关键分歧予以保留：偏空倾向 vs 区间中性，倾向于低波动缩量环境下的弱空而非趋势加速。",
+        "degraded_reason": null,
+        "missing_agents": [],
+        "conflicts": 0
+      }
+    },
+    "verdict_match": false
+  },
+  {
+    "snapshot_id": "snap_20261128_K95PKAFK7T",
+    "as_of": "2026-11-28T09:19:43.598630+00:00",
+    "single": {
+      "ok": false,
+      "latency_ms": 10329,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": 0.0,
+      "bias": null,
+      "evidence_count": null,
+      "error": "AICryptoError: 模型输出不符合 Schema",
+      "extra": {}
+    },
+    "multi": {
+      "ok": true,
+      "latency_ms": 13259,
+      "input_tokens": 135152,
+      "output_tokens": 5471,
+      "cost_usd": 0.0471108,
+      "bias": "bearish",
+      "evidence_count": 0,
+      "error": null,
+      "extra": {
+        "effective_tier": "TIER_STANDARD",
+        "master_summary": "ETHUSDT 现价约 1650，4h/1h 均处空头趋势，11-27 放量破位至 1632.88 后反弹未收复 1672-1686，属跌破后弱势整理。方向上偏空，但真正的独立来源只有 ohlcv 一处（技术、结构、状态同源，不可叠加）；衍生品、流动性、成交、盘口全部 missing，事件面不可归因，因此置信度被压在低位。关键分歧保留：技术面看空但 ATR 极低（1h 0.10、4h 0.17）使下跌动能存疑，结构面 1h higher_lows=true 亦提示 1632.88 未必失效。故方向偏空但强度弱，不给未经校准的概率。",
+        "degraded_reason": null,
+        "missing_agents": [],
+        "conflicts": 0
+      }
+    },
+    "verdict_match": null
+  }
+]

@@ -292,17 +292,6 @@ DEFAULT_WHITELIST: tuple[WhitelistEntry, ...] = (
         reason="禁用规则实际读 base.toml 的 [anomaly.rules].disabled_rules；本配置项未接线",
         planned_for="P5",
     ),
-    # ---- P2 数据保留 ----
-    WhitelistEntry(
-        "MARKET_TRADE_RETENTION_DAYS",
-        reason="数据保留与清理未实现（L-03）；PRD 27.4 要求并入 scheduled_jobs 的 retention 任务",
-        planned_for="P5",
-    ),
-    WhitelistEntry(
-        "RETENTION_ENABLED",
-        reason="数据保留与清理未实现（L-03 / L-04）",
-        planned_for="P5",
-    ),
     # ---- P7 评估口径 ----
     WhitelistEntry(
         "LLM_DAILY_TOKEN_BUDGET",

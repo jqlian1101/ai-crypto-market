@@ -36,6 +36,7 @@ from aicrypto.config.settings import get_settings
 from aicrypto.infrastructure.database.session import session_scope
 from aicrypto.services.scheduler_core import JobSchedule, ScheduledWindow, compute_backfill_windows
 from aicrypto.services.scheduler_enqueue import enqueue_analysis
+from aicrypto.services.startup_recovery import run_startup_recovery
 
 # 初始任务清单（硬编码，后期改为从数据库读取）
 INITIAL_JOBS = [
@@ -134,6 +135,21 @@ def _last_success_scheduled_at(db, job_id: str) -> datetime | None:
     return db.execute(stmt).scalar_one_or_none()
 
 
+def _count_due_windows(settings, moment: datetime) -> int:
+    """只读统计本 tick 所有到期窗口数，用于决定是否前置补数（独立只读会话，不占入队会话）。"""
+    with session_scope(settings) as db:
+        total = 0
+        for job in INITIAL_JOBS:
+            if not job.enabled:
+                continue
+            last_success_at = _last_success_scheduled_at(db, job.job_id)
+            windows, _ = compute_backfill_windows(
+                job, now=moment, last_success_at=last_success_at
+            )
+            total += len(windows)
+    return total
+
+
 def main() -> int:
     """单次调度 tick，计算并入队应该执行的任务。"""
     settings = get_settings()
@@ -146,6 +162,16 @@ def main() -> int:
     symbols = resolve_market_symbols(settings)
     enqueued_count = 0
     missed_count = 0
+
+    # PRD 20.2 第 12 条：先补数据，再生成分析。补数在入队会话之外执行，不争用连接。
+    recovery = run_startup_recovery(
+        settings, due_window_count=_count_due_windows(settings, moment)
+    )
+    if recovery.degraded:
+        print(
+            f"recovery_degraded: 补数失败，分析仍按计划入队 exit_code={recovery.exit_code}",
+            flush=True,
+        )
 
     with session_scope(settings) as db:
         # 同步 INITIAL_JOBS 到 scheduled_jobs 表，确保 job_runs.job_id 外键不会失败
@@ -172,18 +198,21 @@ def main() -> int:
             db.execute(stmt)
         db.commit()
 
+        # 先算出本 tick 所有到期窗口（补数决策依据，见 run_startup_recovery 前置调用）
+        pending: list[tuple[JobSchedule, list, list]] = []
         for job in INITIAL_JOBS:
             if not job.enabled:
                 continue
-
             # 上次成功执行的计划时间：从 job_runs 读取，避免每次 tick 都回溯窗口
             last_success_at = _last_success_scheduled_at(db, job.job_id)
-
             windows, missed_windows = compute_backfill_windows(
                 job,
                 now=moment,
                 last_success_at=last_success_at,
             )
+            pending.append((job, windows, missed_windows))
+
+        for job, windows, missed_windows in pending:
 
             # 入队待执行窗口
             for window in windows:

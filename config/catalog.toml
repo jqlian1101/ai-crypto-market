@@ -54,6 +54,7 @@ MARKET_BOOK_SNAPSHOT_INTERVAL_SECONDS = { type = "int", default = "60", sensitiv
 MARKET_BOOK_DEPTH_LEVELS = { type = "int", default = "20", sensitive = false, prd_section = "行情采集" }
 MARKET_FUNDING_POLL_SECONDS = { type = "int", default = "600", sensitive = false, prd_section = "行情采集" }
 MARKET_TRADE_RETENTION_DAYS = { type = "int", default = "90", sensitive = false, prd_section = "行情采集" }
+MARKET_BOOK_RETENTION_DAYS = { type = "int", default = "30", sensitive = false, prd_section = "行情采集" }
 CLOCK_SYNC_INTERVAL_SECONDS = { type = "int", default = "600", sensitive = false, prd_section = "行情采集" }
 CLOCK_SKEW_ALERT_MS = { type = "int", default = "5000", sensitive = false, prd_section = "行情采集" }
 
@@ -150,3 +151,4 @@ BACKUP_DIR = { type = "string", default = "/data/backups", sensitive = false, pr
 BACKUP_RETENTION_DAYS = { type = "int", default = "14", sensitive = false, prd_section = "备份与保留" }
 BACKUP_RESTORE_DRILL_ENABLED = { type = "bool", default = "true", sensitive = false, prd_section = "备份与保留" }
 RETENTION_ENABLED = { type = "bool", default = "true", sensitive = false, prd_section = "备份与保留" }
+RETENTION_INTERVAL_SECONDS = { type = "int", default = "86400", sensitive = false, prd_section = "备份与保留" }
