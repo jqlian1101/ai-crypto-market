@@ -195,6 +195,13 @@ class Prediction(Base):
     )
     """ 价格预测或区间 """
 
+    # 评估所需的基准信息（冻结，来自关联的 Signal）
+    reference_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=True)
+    """ 基准价 P0（评估时刻的最新成交价，来自 Signal，PRD 33.2） """
+
+    reference_price_at: Mapped[dt] = mapped_column(nullable=True)
+    """ 基准价的时刻（用于检验新鲜度） """
+
     # 评估状态
     expiry_at: Mapped[dt] = mapped_column(nullable=False)
     """ 预测到期时刻（评估的 t1） """

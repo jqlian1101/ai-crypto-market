@@ -187,8 +187,8 @@ class EvaluationAggregator:
             eval_result.is_valid = False
             return eval_result
 
-        # 第 2 步：获取基准价（从 signal_ids 或 reference_price 字段）
-        if not prediction.price_interval_lower or not prediction.price_interval_upper:
+        # 第 2 步：获取基准价（从 prediction.reference_price，已在发布时冻结）
+        if not prediction.reference_price:
             # 如果没有基准价，无法评估
             logger.warning(
                 f"No reference price for {prediction.prediction_id}",
@@ -198,10 +198,7 @@ class EvaluationAggregator:
             eval_result.is_valid = False
             return eval_result
 
-        # 获取基准价（使用价格区间的中点作为估计）
-        reference_price = (
-            prediction.price_interval_lower + prediction.price_interval_upper
-        ) / 2
+        reference_price = prediction.reference_price
 
         # 第 3 步：获取终点行情（预测窗口结束的收盘价）
         candle = await EvaluationAggregator._get_endpoint_candle(
