@@ -311,3 +311,100 @@ class AnomalyEvaluation(Base):
             name="ck_anomaly_eval_confidence",
         ),
     )
+
+
+# ============================================================================
+# prediction_evaluations 表（PRD 30.9.4）
+# ============================================================================
+
+
+class PredictionEvaluation(Base):
+    """
+    单条预测的评估结果表
+
+    存储 EvaluationAggregator 的输出，用于：
+    - 预测准确率排行（方向评估）
+    - Brier Score 排行（概率评价）
+    - 区间覆盖率分析
+    - MFE/MAE 路径分析
+    """
+
+    __tablename__ = "prediction_evaluations"
+
+    evaluation_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    """ 评估唯一标识 """
+
+    prediction_id: Mapped[str] = mapped_column(
+        ForeignKey("predictions.prediction_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    """ 预测ID（外键） """
+
+    evaluated_at: Mapped[dt] = mapped_column(nullable=False, index=True)
+    """ 评估时刻 """
+
+    # 方向评估
+    direction_actual_label: Mapped[str] = mapped_column(Text, nullable=True)
+    """ 实际方向标签：UP / DOWN / FLAT """
+
+    direction_predicted: Mapped[str] = mapped_column(Text, nullable=True)
+    """ 预测方向：LONG / SHORT / NEUTRAL """
+
+    direction_is_correct: Mapped[bool] = mapped_column(default=False)
+    """ 预测是否正确 """
+
+    return_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=True)
+    """ 实际收益率（%） """
+
+    # Brier Score
+    brier_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=True)
+    """ Brier Score（0-2 范围） """
+
+    brier_is_valid: Mapped[bool] = mapped_column(default=False)
+    """ Brier 计算是否有效（有完整的三分类概率） """
+
+    # 区间覆盖
+    interval_is_hit: Mapped[bool] = mapped_column(nullable=True)
+    """ 终点价是否落入区间 """
+
+    interval_width_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=True)
+    """ 区间宽度（占基准价%） """
+
+    # MFE/MAE
+    mfe_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=True)
+    """ 最大有利变动（%） """
+
+    mae_pct: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=True)
+    """ 最大不利变动（%） """
+
+    # 价格误差
+    price_error_mae: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=True)
+    """ 点价预测的绝对误差 """
+
+    price_error_mape: Mapped[Decimal] = mapped_column(Numeric(10, 4), nullable=True)
+    """ 平均绝对百分比误差（%） """
+
+    # 有效性与失效原因
+    is_valid: Mapped[bool] = mapped_column(default=True)
+    """ 评估是否有效（若为 false，其他指标应忽略） """
+
+    skip_reason: Mapped[str] = mapped_column(Text, nullable=True)
+    """ 若被跳过的原因（如 SKIPPED_NO_BASE、SKIPPED_INSUFFICIENT_DATA） """
+
+    # 元数据
+    created_at: Mapped[dt]
+
+    __table_args__ = (
+        pk("pk_prediction_evaluations", "evaluation_id"),
+        Index("idx_pred_eval_prediction", "prediction_id"),
+        Index("idx_pred_eval_evaluated_at", "evaluated_at"),
+        CheckConstraint(
+            "direction_actual_label IS NULL OR direction_actual_label IN ('UP','DOWN','FLAT')",
+            name="ck_pred_eval_actual_label",
+        ),
+        CheckConstraint(
+            "direction_predicted IS NULL OR direction_predicted IN ('LONG','SHORT','NEUTRAL')",
+            name="ck_pred_eval_predicted",
+        ),
+    )

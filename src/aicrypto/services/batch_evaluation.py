@@ -6,13 +6,15 @@
 
 from datetime import datetime as dt
 from typing import Optional
+from uuid import uuid4
 
-from sqlalchemy import and_, insert, update
+from sqlalchemy import and_, insert, update, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aicrypto.infrastructure.logging import get_logger
 from aicrypto.infrastructure.database.models.evaluation import (
     Prediction,
+    PredictionEvaluation,
     AnomalyEvaluation,
 )
 from aicrypto.services.evaluation_aggregator import EvaluationAggregator
@@ -97,6 +99,34 @@ class BatchEvaluationService:
 
                 # 判定是否有效
                 if eval_result.is_valid:
+                    # 写入评估结果到数据库
+                    evaluation_record = PredictionEvaluation(
+                        evaluation_id=f"eval_{uuid4().hex[:16]}",
+                        prediction_id=prediction.prediction_id,
+                        evaluated_at=as_of,
+                        # 方向评估
+                        direction_actual_label=eval_result.direction.actual_label.value,
+                        direction_predicted=eval_result.direction.predicted_direction.value,
+                        direction_is_correct=eval_result.direction.is_correct,
+                        return_pct=eval_result.direction.return_pct,
+                        # Brier
+                        brier_score=eval_result.brier.score,
+                        brier_is_valid=eval_result.brier.is_valid,
+                        # 区间
+                        interval_is_hit=eval_result.interval.is_hit,
+                        interval_width_pct=eval_result.interval.interval_width_pct,
+                        # MFE/MAE
+                        mfe_pct=eval_result.path.mfe_pct,
+                        mae_pct=eval_result.path.mae_pct,
+                        # 价格误差
+                        price_error_mae=eval_result.price_error.mae,
+                        price_error_mape=eval_result.price_error.mape,
+                        # 有效性
+                        is_valid=True,
+                        created_at=dt.utcnow(),
+                    )
+                    db.add(evaluation_record)
+                    
                     # 更新为完成
                     await PredictionManager.update_evaluation_status(
                         db, prediction.prediction_id, "COMPLETED"
