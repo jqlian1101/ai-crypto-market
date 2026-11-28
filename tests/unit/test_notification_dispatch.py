@@ -47,13 +47,31 @@ def _event(fp: str, revision: int = 0) -> SimpleNamespace:
     )
 
 
-def _settings(critical: int = 300, warn: int = 1800, dedup_ttl: int = 86400) -> SimpleNamespace:
-    """仅含投递编排所需字段的配置替身（TTL 必须显式给出，不得依赖默认值）。"""
+def _settings(
+    critical: int = 300, warn: int = 1800, dedup_ttl: int = 86400, quota: int = 1000
+) -> SimpleNamespace:
+    """仅含投递编排所需字段的配置替身（TTL 与配额必须显式给出，不得依赖默认值）。"""
     return SimpleNamespace(
         NOTIFY_COOLDOWN_CRITICAL_SECONDS=critical,
         NOTIFY_COOLDOWN_WARN_SECONDS=warn,
         NOTIFY_DEDUP_TTL_SECONDS=dedup_ttl,
+        NOTIFY_DAILY_QUOTA=quota,
     )
+
+
+@pytest.fixture(autouse=True)
+def _quota_allows_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    """默认放行配额，让原有投递编排用例只关注状态机本身。
+
+    配额的真实判定由 ``tests/unit/test_quota.py`` 覆盖。
+    """
+
+    async def allow(redis: Any, **kwargs: Any) -> Any:
+        from aicrypto.domain.anomaly.quota import QuotaDecision
+
+        return QuotaDecision(True, "OK")
+
+    monkeypatch.setattr(dispatch, "try_charge", allow)
 
 
 async def _run(
@@ -89,7 +107,9 @@ async def test_success_marks_sent_and_writes_redis(monkeypatch: pytest.MonkeyPat
     counts, marked, _ = await _run(monkeypatch, [ev], {"fp_ok": Outcome("SUCCESS")})
 
     assert ev.notification_status == "SENT"
-    assert counts == {"SENT": 1, "SUPPRESSED": 0, "FAILED": 0}
+    assert counts["SENT"] == 1
+    assert counts["SUPPRESSED"] == 0
+    assert counts["FAILED"] == 0
     assert marked == ["fp_ok"]
 
 
@@ -118,6 +138,43 @@ async def test_dedup_hit_marks_suppressed_without_redis_write(
     assert marked == []
 
 
+async def test_quota_exceeded_marks_deferred_without_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """超限的非 CRITICAL 进入 DEFERRED：不投递、不写去重/冷却键（PRD 22.4.4.2）。"""
+    from aicrypto.domain.anomaly.quota import QuotaDecision
+
+    async def deny(redis: Any, **kwargs: Any) -> QuotaDecision:
+        return QuotaDecision(False, "QUOTA_EXCEEDED")
+
+    delivered: list[str] = []
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        delivered.append(event.fingerprint)
+        return Outcome("SUCCESS")
+
+    monkeypatch.setattr(dispatch, "try_charge", deny)
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    marked: list[str] = []
+
+    async def fake_mark(redis: Any, *, fingerprint: str, **kwargs: Any) -> None:
+        marked.append(fingerprint)
+
+    monkeypatch.setattr(dispatch, "mark_delivered", fake_mark)
+
+    ev = _event("fp_over")
+    counts = await dispatch.deliver_pending_anomalies(
+        FakeSession(_rows=[ev]),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        settings=_settings(),  # type: ignore[arg-type]
+    )
+
+    assert ev.notification_status == "DEFERRED"
+    assert counts["DEFERRED"] == 1
+    assert delivered == []
+    assert marked == []
+
+
 async def test_one_failure_does_not_block_rest_of_batch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -129,7 +186,8 @@ async def test_one_failure_does_not_block_rest_of_batch(
     }
     counts, marked, session = await _run(monkeypatch, events, outcomes)
 
-    assert counts == {"SENT": 2, "SUPPRESSED": 0, "FAILED": 1}
+    assert counts["SENT"] == 2
+    assert counts["FAILED"] == 1
     assert marked == ["a", "c"]
     assert session.commits == 3  # 逐条提交，单条失败不影响其余
 

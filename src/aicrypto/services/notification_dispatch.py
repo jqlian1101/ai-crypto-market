@@ -17,10 +17,12 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from aicrypto.common.clock import now
 from aicrypto.config.settings import Settings
 from aicrypto.infrastructure.anomaly_state import mark_delivered
 from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent
 from aicrypto.infrastructure.notifications.service import deliver_anomaly
+from aicrypto.infrastructure.quota_state import try_charge
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +46,22 @@ async def deliver_pending_anomalies(
         )
     )
 
-    counts = {"SENT": 0, "SUPPRESSED": 0, "FAILED": 0}
+    counts = {"SENT": 0, "SUPPRESSED": 0, "FAILED": 0, "DEFERRED": 0}
     for event in rows:
+        # 账户级配额（PRD 22.4.4.2）：投递前占用额度；CRITICAL 豁免；超限非 CRITICAL 进入 DEFERRED。
+        quota = await try_charge(
+            redis,
+            anomaly_event_id=event.anomaly_event_id,
+            severity=event.severity,
+            limit=settings.NOTIFY_DAILY_QUOTA,
+            now=now(),
+        )
+        if not quota.allowed:
+            event.notification_status = "DEFERRED"
+            counts["DEFERRED"] += 1
+            db.commit()
+            continue
+
         outcome = await deliver_anomaly(db, redis, event, settings=settings)
 
         if outcome.status == "SUCCESS":

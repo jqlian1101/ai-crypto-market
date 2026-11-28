@@ -220,11 +220,6 @@ DEFAULT_WHITELIST: tuple[WhitelistEntry, ...] = (
         planned_for=None,
     ),
     WhitelistEntry(
-        "NOTIFY_DAILY_QUOTA",
-        reason="账户级配额（PRD 22.4.4.2）接入真实链路时消费；当前由调用方注入",
-        planned_for="P6",
-    ),
-    WhitelistEntry(
         "NOTIFY_CRITICAL_BYPASS_QUIET",
         reason="免打扰时段链路未接通（PRD 22.4.4.2）；NOTIFY_QUIET_HOURS 本身亦未消费",
         planned_for="P6",

@@ -109,7 +109,7 @@ class AnomalyEvent(Base):
         ck("anomaly_events_direction", "direction IS NULL OR direction IN ('UP','DOWN','NEUTRAL')"),
         ck(
             "anomaly_events_notification_status",
-            "notification_status IN ('PENDING','SENT','SUPPRESSED','FAILED')",
+            "notification_status IN ('PENDING','SENT','SUPPRESSED','FAILED','DEFERRED')",
         ),
         ck("anomaly_events_revision", "revision >= 0"),
     )

@@ -407,7 +407,7 @@
 - [x] 飞书签名校验：`FEISHU_SECRET` 已在 `.env` 配置
       ——上线前需确认飞书机器人后台的签名开关与之一致（未在后台核实）
 - [x] 将 Redis 去重、冷却接入真实运行链路（`anomaly_runner` 读取冷却键，投递成功后经 `notification_dispatch` 写入；`NOTIFY_DEDUP_TTL_SECONDS` / `NOTIFY_COOLDOWN_*` 已接线）
-- [ ] Redis 配额计数接入真实链路（`NOTIFY_DAILY_QUOTA` 仍未消费）
+- [x] Redis 配额计数接入真实链路（`NOTIFY_DAILY_QUOTA` 按 UTC 日计数，投递前原子扣减；超限非 CRITICAL 置 `DEFERRED`，迁移 `0011_anomaly_deferred`）：纯函数 `domain/anomaly/quota.py`，适配器 `infrastructure/quota_state.py`，单测 `tests/unit/test_quota.py`，真 Redis 并发测试 `tests/integration/test_quota_redis.py`
 - [ ] 三级配额模型：账户级、规则级、渠道级（PRD 22.4.4.2）
 - [~] 去重键 `(fingerprint, revision)` 与 AI 解读升级投递（PRD 22.4.4.1）
   - [x] revision 1 生成与幂等（单测 `tests/unit/test_anomaly_revision.py`，集成 `tests/integration/test_anomaly_revision_link.py`）
