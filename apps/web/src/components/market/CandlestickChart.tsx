@@ -167,12 +167,22 @@ export function CandlestickChart(props: CandlestickChartProps) {
           <DataTable<CandlePoint>
             caption={`${symbol} ${timeframe} K 线数据`}
             columns={[
-              { key: "time", header: "时间(UTC)", sticky: true, render: (row) => new Date(row.time * 1000).toISOString() },
+              {
+                key: "time",
+                header: "时间(UTC)",
+                sticky: true,
+                render: (row) => new Date(row.time * 1000).toISOString(),
+              },
               { key: "open", header: "开", align: "right", render: (row) => row.open.toFixed(4) },
               { key: "high", header: "高", align: "right", render: (row) => row.high.toFixed(4) },
               { key: "low", header: "低", align: "right", render: (row) => row.low.toFixed(4) },
               { key: "close", header: "收", align: "right", render: (row) => row.close.toFixed(4) },
-              { key: "volume", header: "量", align: "right", render: (row) => (row.volume ?? 0).toFixed(2) },
+              {
+                key: "volume",
+                header: "量",
+                align: "right",
+                render: (row) => (row.volume ?? 0).toFixed(2),
+              },
             ]}
             rows={points}
             getRowKey={(row) => String(row.time)}

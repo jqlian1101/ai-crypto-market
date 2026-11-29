@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import and_, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from aicrypto.infrastructure.logging import get_logger
 from aicrypto.domain.evaluation.evaluation_spec import (
@@ -145,8 +145,8 @@ class EvaluationAggregator:
     """预测评估聚合器"""
 
     @staticmethod
-    async def evaluate_prediction(
-        db: AsyncSession,
+    def evaluate_prediction(
+        db: Session,
         prediction: Prediction,
         as_of: Optional[dt] = None,
     ) -> PredictionEvaluation:
@@ -201,7 +201,7 @@ class EvaluationAggregator:
         reference_price = prediction.reference_price
 
         # 第 3 步：获取终点行情（预测窗口结束的收盘价）
-        candle = await EvaluationAggregator._get_endpoint_candle(
+        candle = EvaluationAggregator._get_endpoint_candle(
             db,
             prediction.symbol,
             prediction.market_type,
@@ -310,8 +310,8 @@ class EvaluationAggregator:
         return eval_result
 
     @staticmethod
-    async def _get_endpoint_candle(
-        db: AsyncSession,
+    def _get_endpoint_candle(
+        db: Session,
         symbol: str,
         market_type: str,
         window_end: dt,
@@ -340,7 +340,7 @@ class EvaluationAggregator:
             .limit(1)
         )
 
-        result = await db.execute(stmt)
+        result = db.execute(stmt)
         candle = result.scalar_one_or_none()
 
         return candle

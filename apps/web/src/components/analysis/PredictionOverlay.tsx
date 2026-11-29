@@ -43,8 +43,7 @@ export function PredictionOverlay(props: PredictionOverlayProps) {
   const x = (time: number) =>
     padding.left + ((time - minTime) / timeSpan) * (width - padding.left - padding.right);
   const y = (price: number) =>
-    padding.top +
-    (1 - (price - minPrice) / span) * (height - padding.top - padding.bottom);
+    padding.top + (1 - (price - minPrice) / span) * (height - padding.top - padding.bottom);
 
   const actualPath = actual
     .map((point, index) => `${index === 0 ? "M" : "L"}${x(point.time)},${y(point.price)}`)
@@ -52,7 +51,12 @@ export function PredictionOverlay(props: PredictionOverlayProps) {
 
   return (
     <div className={className} data-testid="prediction-overlay">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full" role="img" aria-label="预测区间与实际走势对照">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full"
+        role="img"
+        aria-label="预测区间与实际走势对照"
+      >
         {/* 预测区间带 */}
         <rect
           x={x(band.startTime)}

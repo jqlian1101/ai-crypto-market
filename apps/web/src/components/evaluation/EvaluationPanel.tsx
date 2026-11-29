@@ -127,7 +127,10 @@ function MetricValue(props: MetricValueProps) {
   const formatted = `${(value * 100).toFixed(1)}%`;
 
   return (
-    <span className={confidence === "LOW_CONFIDENCE" ? "text-yellow-700" : ""} data-testid="metric-value">
+    <span
+      className={confidence === "LOW_CONFIDENCE" ? "text-yellow-700" : ""}
+      data-testid="metric-value"
+    >
       {formatted}
       {dedupedValue !== undefined && dedupedValue !== null ? (
         <span className="ml-1 text-xs text-slate-500" title="去重后">

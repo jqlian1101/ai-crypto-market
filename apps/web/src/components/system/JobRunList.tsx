@@ -28,18 +28,27 @@ export function JobRunList(props: JobRunListProps) {
   const columns: Array<DataTableColumn<JobRun>> = [
     { key: "jobName", header: "任务", sticky: true },
     { key: "status", header: "状态", render: (row) => <JobStatus status={row.status} /> },
-    { key: "startedAt", header: "开始", render: (row) => <span className="font-mono text-xs">{row.startedAt}</span> },
+    {
+      key: "startedAt",
+      header: "开始",
+      render: (row) => <span className="font-mono text-xs">{row.startedAt}</span>,
+    },
     {
       key: "durationMs",
       header: "耗时",
       align: "right",
-      render: (row) => (row.durationMs === null || row.durationMs === undefined ? "—" : `${row.durationMs} ms`),
+      render: (row) =>
+        row.durationMs === null || row.durationMs === undefined ? "—" : `${row.durationMs} ms`,
     },
     {
       key: "errorMessage",
       header: "错误",
       render: (row) =>
-        row.errorMessage ? <span className="text-xs text-red-700">{row.errorMessage}</span> : <span className="text-slate-400">—</span>,
+        row.errorMessage ? (
+          <span className="text-xs text-red-700">{row.errorMessage}</span>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
     },
   ];
 

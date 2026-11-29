@@ -8,9 +8,7 @@
 from datetime import datetime as dt, timedelta
 import logging
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
-
+from aicrypto.infrastructure.database.session import session_scope
 from aicrypto.services.batch_evaluation import BatchEvaluationService
 from aicrypto.services.notification_manager import NotificationManager
 from aicrypto.infrastructure.logging import get_logger
@@ -22,7 +20,7 @@ class ScheduledEvaluationTasks:
     """评估定时任务"""
 
     @staticmethod
-    async def run_batch_evaluation(limit: int = 100) -> dict:
+    def run_batch_evaluation(limit: int = 100) -> dict:
         """
         运行一批评估
 
@@ -37,22 +35,9 @@ class ScheduledEvaluationTasks:
         logger.info("Starting batch evaluation task", extra={"limit": limit})
 
         try:
-            # TODO: 从配置获取数据库 URL
-            # engine = create_async_engine(DATABASE_URL)
-            # async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-
-            # async with async_session() as db:
-            #     result = await BatchEvaluationService.evaluate_batch(db, limit=limit)
-            #     return result
-
-            logger.warning("Batch evaluation task not fully integrated (database session needed)")
-            return {
-                "marked_expired": 0,
-                "evaluated": 0,
-                "skipped": 0,
-                "failed": 0,
-                "status": "PENDING_INTEGRATION",
-            }
+            with session_scope() as db:
+                result = BatchEvaluationService.evaluate_batch(db, limit=limit)
+                return result
 
         except Exception as e:
             logger.error(
@@ -62,7 +47,7 @@ class ScheduledEvaluationTasks:
             return {"status": "FAILED", "error": str(e)}
 
     @staticmethod
-    async def run_aggregation_and_metrics(window_days: int = 7) -> dict:
+    def run_aggregation_and_metrics(window_days: int = 7) -> dict:
         """
         运行指标聚合
 
@@ -77,22 +62,13 @@ class ScheduledEvaluationTasks:
         logger.info("Starting metrics aggregation task", extra={"window_days": window_days})
 
         try:
-            # TODO: 从配置获取数据库 URL
-            # engine = create_async_engine(DATABASE_URL)
-            # async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-
-            # async with async_session() as db:
-            #     # 1. 按维度查询评估结果
-            #     # 2. 调用 MetricsAggregator.aggregate_*
-            #     # 3. 生成前端数据
-            #     result = {...}
-            #     return result
-
-            logger.warning("Metrics aggregation task not fully integrated")
-            return {
-                "aggregated_groups": 0,
-                "status": "PENDING_INTEGRATION",
-            }
+            with session_scope() as db:
+                # TODO: 实现完整的指标聚合逻辑
+                logger.warning("Metrics aggregation task not fully implemented")
+                return {
+                    "aggregated_groups": 0,
+                    "status": "PENDING_IMPLEMENTATION",
+                }
 
         except Exception as e:
             logger.error(
@@ -106,7 +82,7 @@ class ScheduledNotificationTasks:
     """通知定时任务"""
 
     @staticmethod
-    async def send_pending_notifications() -> dict:
+    def send_pending_notifications() -> dict:
         """
         发送待投递的通知
 
@@ -118,23 +94,14 @@ class ScheduledNotificationTasks:
         logger.info("Starting notification send task")
 
         try:
-            # TODO: 从配置获取数据库 URL 和 Feishu webhook URL
-            # engine = create_async_engine(DATABASE_URL)
-            # async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-
-            # async with async_session() as db:
-            #     # 1. 查询所有 delivery_status == 'PENDING' 的通知
-            #     # 2. 调用 NotificationManager.send_to_feishu()
-            #     # 3. 更新投递状态
-            #     result = {...}
-            #     return result
-
-            logger.warning("Notification send task not fully integrated")
-            return {
-                "sent": 0,
-                "failed": 0,
-                "status": "PENDING_INTEGRATION",
-            }
+            with session_scope() as db:
+                # TODO: 实现完整的通知投递逻辑
+                logger.warning("Notification send task not fully implemented")
+                return {
+                    "sent": 0,
+                    "failed": 0,
+                    "status": "PENDING_IMPLEMENTATION",
+                }
 
         except Exception as e:
             logger.error(
@@ -144,7 +111,7 @@ class ScheduledNotificationTasks:
             return {"status": "FAILED", "error": str(e)}
 
     @staticmethod
-    async def clean_old_notifications(retention_days: int = 30) -> dict:
+    def clean_old_notifications(retention_days: int = 30) -> dict:
         """
         清理过期的通知记录
 

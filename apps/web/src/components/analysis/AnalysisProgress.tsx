@@ -25,7 +25,10 @@ export function AnalysisProgress(props: AnalysisProgressProps) {
   const { status, stage, progress, errorMessage, className } = props;
 
   return (
-    <div className={`rounded border border-slate-200 bg-slate-50 p-3 ${className ?? ""}`} data-testid="analysis-progress">
+    <div
+      className={`rounded border border-slate-200 bg-slate-50 p-3 ${className ?? ""}`}
+      data-testid="analysis-progress"
+    >
       <div className="flex items-center justify-between text-sm">
         <span className="font-medium" data-testid="analysis-progress-status">
           {STATUS_LABELS[status]}
@@ -37,7 +40,9 @@ export function AnalysisProgress(props: AnalysisProgressProps) {
         <div
           className="mt-2 h-1.5 w-full overflow-hidden rounded bg-slate-200"
           role="progressbar"
-          aria-valuenow={progress === null || progress === undefined ? undefined : Math.round(progress * 100)}
+          aria-valuenow={
+            progress === null || progress === undefined ? undefined : Math.round(progress * 100)
+          }
           aria-valuemin={0}
           aria-valuemax={100}
         >

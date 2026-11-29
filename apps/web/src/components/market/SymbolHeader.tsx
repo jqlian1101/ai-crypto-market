@@ -28,8 +28,17 @@ export interface SymbolHeaderProps {
 }
 
 export function SymbolHeader(props: SymbolHeaderProps) {
-  const { symbol, price, changePercent, marketType, regimes, timeframeLabels, quality, lastUpdated, className } =
-    props;
+  const {
+    symbol,
+    price,
+    changePercent,
+    marketType,
+    regimes,
+    timeframeLabels,
+    quality,
+    lastUpdated,
+    className,
+  } = props;
 
   // STALE 隐藏实时价格，MISSING 不显示任何数值
   const hidePrice = quality === "STALE" || quality === "MISSING";
@@ -42,16 +51,18 @@ export function SymbolHeader(props: SymbolHeaderProps) {
             {symbol}
           </h1>
           {marketType ? (
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{marketType}</span>
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
+              {marketType}
+            </span>
           ) : null}
         </div>
         <div className="mt-1 flex items-baseline gap-3">
           {hidePrice ? (
-            <span className="text-2xl font-mono text-slate-400" data-testid="symbol-price-hidden">
+            <span className="font-mono text-2xl text-slate-400" data-testid="symbol-price-hidden">
               {quality === "MISSING" ? "数据缺失" : "—"}
             </span>
           ) : (
-            <span className="text-2xl font-mono tabular-nums" data-testid="symbol-price">
+            <span className="font-mono text-2xl tabular-nums" data-testid="symbol-price">
               {price === null ? "—" : price}
             </span>
           )}

@@ -46,7 +46,9 @@ export function MultiTimeframePanel(props: MultiTimeframePanelProps) {
             aria-selected={timeframe === tf}
             onClick={() => setTimeframe(tf)}
             className={`rounded px-3 py-1 text-sm ${
-              timeframe === tf ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              timeframe === tf
+                ? "bg-slate-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
             {tf}
@@ -54,7 +56,11 @@ export function MultiTimeframePanel(props: MultiTimeframePanelProps) {
         ))}
       </div>
 
-      <CandlestickChart symbol={symbol} timeframe={timeframe} series={seriesByTimeframe?.[timeframe]} />
+      <CandlestickChart
+        symbol={symbol}
+        timeframe={timeframe}
+        series={seriesByTimeframe?.[timeframe]}
+      />
     </section>
   );
 }

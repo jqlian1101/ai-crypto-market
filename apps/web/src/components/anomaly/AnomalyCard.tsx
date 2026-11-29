@@ -76,7 +76,10 @@ export function AnomalyCard(props: AnomalyCardProps) {
         <span className="font-mono text-sm font-semibold" data-testid="anomaly-symbol">
           {symbol}
         </span>
-        <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600" data-testid="anomaly-rule-id">
+        <span
+          className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600"
+          data-testid="anomaly-rule-id"
+        >
           {ruleId}
         </span>
         <time className="ml-auto text-xs text-slate-500">{occurredAt}</time>
@@ -124,7 +127,11 @@ export function AnomalyCard(props: AnomalyCardProps) {
       ) : null}
 
       {href ? (
-        <a href={href} className="mt-3 inline-block text-xs text-slate-700 underline" data-testid="anomaly-detail-link">
+        <a
+          href={href}
+          className="mt-3 inline-block text-xs text-slate-700 underline"
+          data-testid="anomaly-detail-link"
+        >
           查看详情
         </a>
       ) : null}

@@ -15,7 +15,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from aicrypto.infrastructure.database.base import Base, pk
 
@@ -220,11 +220,6 @@ class Prediction(Base):
     # 元数据
     created_at: Mapped[dt]
     updated_at: Mapped[dt]
-
-    # 关系
-    analysis_run: Mapped["AnalysisRun"] = relationship(
-        "AnalysisRun", back_populates="predictions"
-    )
 
     __table_args__ = (
         pk("pk_predictions", "prediction_id"),

@@ -61,7 +61,11 @@ export function deriveViewState<T>(
 }
 
 /** 数据是否超过 TTL。 */
-export function isExpired(lastUpdated: string, ttlSeconds: number, now: Date = new Date()): boolean {
+export function isExpired(
+  lastUpdated: string,
+  ttlSeconds: number,
+  now: Date = new Date(),
+): boolean {
   const timestamp = Date.parse(lastUpdated);
   if (Number.isNaN(timestamp)) {
     return false;

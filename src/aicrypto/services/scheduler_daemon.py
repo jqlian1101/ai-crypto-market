@@ -258,6 +258,23 @@ class APSchedulerDaemon:
         )
         logger.info(f"已注册数据保留任务: interval={interval}s")
 
+    def register_evaluation_batch(self) -> None:
+        """注册批量评估任务（P7 评估层）。
+        
+        频率：每 5 分钟运行一次，对已到期的预测进行批量评估。
+        """
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        self.scheduler.add_job(
+            _execute_evaluation_batch,
+            trigger=IntervalTrigger(minutes=5),
+            id="evaluation_batch",
+            name="[INTERVAL] evaluation_batch",
+            args=("evaluation_batch",),
+            replace_existing=True,
+        )
+        logger.info("已注册批量评估任务: interval=5m")
+
     def start(self) -> None:
         """启动调度器，进入前台运行（阻塞）。"""
         if not self.scheduler:
@@ -353,6 +370,35 @@ def _execute_retention(job_id: str = "retention") -> None:
             logger.error(f"数据保留失败: job_id={job_id} error={exc}", exc_info=True)
 
 
+def _execute_evaluation_batch(job_id: str = "evaluation_batch") -> None:
+    """批量评估单次执行（P7 评估层）。
+    
+    - 分布式锁保证多实例下只有一个执行；
+    - 一次最多评估 100 条已到期预测；
+    - 异常记录但不抛出，保证下一次触发仍执行。
+    """
+    from aicrypto.services.batch_evaluation import BatchEvaluationService
+    from aicrypto.services.scheduler_lock import DistributedLock
+
+    settings = get_settings()
+    with DistributedLock(job_id, timeout_seconds=300) as lock:
+        if not lock.acquired:
+            logger.info(f"未获得分布式锁，本轮跳过: job_id={job_id}")
+            return
+        try:
+            with session_scope(settings) as db:
+                result = BatchEvaluationService.evaluate_batch(db, limit=100)
+            logger.info(
+                f"批量评估完成: job_id={job_id} "
+                f"marked_expired={result['marked_expired']} "
+                f"evaluated={result['evaluated']} "
+                f"skipped={result['skipped']} "
+                f"failed={result['failed']}"
+            )
+        except Exception as exc:
+            logger.error(f"批量评估失败: job_id={job_id} error={exc}", exc_info=True)
+
+
 def _execute_scheduler_tick(job_id: str) -> None:
     """单次调度 tick 的执行函数——由 APScheduler 触发。
 
@@ -397,6 +443,7 @@ def main() -> int:
         daemon.load_and_register_jobs()
         daemon.register_anomaly_scan()
         daemon.register_retention()
+        daemon.register_evaluation_batch()
         daemon.start()
         return 0
     except Exception as exc:

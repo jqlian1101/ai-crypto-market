@@ -16,7 +16,10 @@ export function SystemHealthPanel(props: SystemHealthPanelProps) {
   const healthy = status.toLowerCase() === "healthy" || status.toLowerCase() === "ok";
 
   return (
-    <section className={`rounded border bg-white p-4 ${className ?? ""}`} data-testid="system-health-panel">
+    <section
+      className={`rounded border bg-white p-4 ${className ?? ""}`}
+      data-testid="system-health-panel"
+    >
       <header className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">系统健康</h2>
         <span

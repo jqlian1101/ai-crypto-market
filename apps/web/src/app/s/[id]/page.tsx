@@ -30,7 +30,9 @@ export default function ShortLinkPage() {
 
     void (async () => {
       try {
-        const result = await apiGet<ShortLinkPayload>(`/api/v1/shortlinks/${encodeURIComponent(id)}`);
+        const result = await apiGet<ShortLinkPayload>(
+          `/api/v1/shortlinks/${encodeURIComponent(id)}`,
+        );
         if (cancelled) {
           return;
         }

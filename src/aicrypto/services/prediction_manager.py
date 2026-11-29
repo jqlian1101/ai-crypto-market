@@ -13,7 +13,7 @@ from typing import Optional
 from uuid import uuid4
 
 from sqlalchemy import and_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from aicrypto.infrastructure.logging import get_logger
 from aicrypto.infrastructure.database.models.evaluation import Prediction
@@ -26,8 +26,8 @@ class PredictionManager:
     """预测登记与管理"""
 
     @staticmethod
-    async def register_prediction(
-        db: AsyncSession,
+    def register_prediction(
+        db: Session,
         analysis_run_id: str,
         symbol: str,
         market_type: str,
@@ -74,7 +74,7 @@ class PredictionManager:
         prediction_id = f"{analysis_run_id}:{symbol}:{uuid4().hex[:8]}"
 
         # 获取分析运行以提取发布时刻
-        result = await db.execute(
+        result = db.execute(
             select(AnalysisRunRecord).where(
                 AnalysisRunRecord.run_id == analysis_run_id
             )
@@ -109,7 +109,7 @@ class PredictionManager:
         )
 
         db.add(prediction)
-        await db.flush()
+        db.flush()
 
         logger.info(
             f"Registered prediction {prediction_id}",
@@ -124,8 +124,8 @@ class PredictionManager:
         return prediction
 
     @staticmethod
-    async def mark_expired(
-        db: AsyncSession,
+    def mark_expired(
+        db: Session,
         as_of: Optional[dt] = None,
     ) -> int:
         """
@@ -155,7 +155,7 @@ class PredictionManager:
             .values(is_expired=True)
         )
 
-        result = await db.execute(stmt)
+        result = db.execute(stmt)
         expired_count = result.rowcount
 
         if expired_count > 0:
@@ -167,8 +167,8 @@ class PredictionManager:
         return expired_count
 
     @staticmethod
-    async def get_pending_evaluations(
-        db: AsyncSession,
+    def get_pending_evaluations(
+        db: Session,
         limit: int = 100,
     ) -> list[Prediction]:
         """
@@ -195,14 +195,14 @@ class PredictionManager:
             .limit(limit)
         )
 
-        result = await db.execute(stmt)
+        result = db.execute(stmt)
         predictions = result.scalars().all()
 
         return list(predictions)
 
     @staticmethod
-    async def update_evaluation_status(
-        db: AsyncSession,
+    def update_evaluation_status(
+        db: Session,
         prediction_id: str,
         new_status: str,
         skip_reason: Optional[str] = None,
@@ -223,7 +223,7 @@ class PredictionManager:
             更新后的 Prediction 对象
         """
         stmt = select(Prediction).where(Prediction.prediction_id == prediction_id)
-        result = await db.execute(stmt)
+        result = db.execute(stmt)
         prediction = result.scalar_one_or_none()
 
         if not prediction:
@@ -233,7 +233,7 @@ class PredictionManager:
         if skip_reason:
             prediction.evaluation_skip_reason = skip_reason
 
-        await db.flush()
+        db.flush()
 
         logger.debug(f"Updated prediction {prediction_id} status to {new_status}")
 

@@ -51,7 +51,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
                 key={column.key}
                 scope="col"
                 className={`px-3 py-2 font-medium ${
-                  column.align === "right" ? "text-right" : column.align === "center" ? "text-center" : ""
+                  column.align === "right"
+                    ? "text-right"
+                    : column.align === "center"
+                      ? "text-center"
+                      : ""
                 } ${column.sticky ? "sticky left-0 z-10 bg-white" : ""}`}
               >
                 {column.header}

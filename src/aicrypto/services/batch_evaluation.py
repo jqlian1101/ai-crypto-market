@@ -9,7 +9,7 @@ from typing import Optional
 from uuid import uuid4
 
 from sqlalchemy import and_, insert, update, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from aicrypto.infrastructure.logging import get_logger
 from aicrypto.infrastructure.database.models.evaluation import (
@@ -27,8 +27,8 @@ class BatchEvaluationService:
     """批量评估服务"""
 
     @staticmethod
-    async def evaluate_batch(
-        db: AsyncSession,
+    def evaluate_batch(
+        db: Session,
         limit: int = 100,
         as_of: Optional[dt] = None,
     ) -> dict:
@@ -67,7 +67,7 @@ class BatchEvaluationService:
 
         # 第 1 步：标记已过期的预测
         try:
-            marked_count = await PredictionManager.mark_expired(db, as_of=as_of)
+            marked_count = PredictionManager.mark_expired(db, as_of=as_of)
             stats["marked_expired"] = marked_count
             logger.info(f"Marked {marked_count} predictions as expired")
         except Exception as e:
@@ -76,7 +76,7 @@ class BatchEvaluationService:
 
         # 第 2 步：获取待评估预测
         try:
-            pending_predictions = await PredictionManager.get_pending_evaluations(
+            pending_predictions = PredictionManager.get_pending_evaluations(
                 db, limit=limit
             )
             logger.info(f"Got {len(pending_predictions)} pending predictions")
@@ -88,12 +88,12 @@ class BatchEvaluationService:
         for prediction in pending_predictions:
             try:
                 # 更新为评估中
-                await PredictionManager.update_evaluation_status(
+                PredictionManager.update_evaluation_status(
                     db, prediction.prediction_id, "EVALUATING"
                 )
 
                 # 调用聚合器
-                eval_result = await EvaluationAggregator.evaluate_prediction(
+                eval_result = EvaluationAggregator.evaluate_prediction(
                     db, prediction, as_of=as_of
                 )
 
@@ -128,7 +128,7 @@ class BatchEvaluationService:
                     db.add(evaluation_record)
                     
                     # 更新为完成
-                    await PredictionManager.update_evaluation_status(
+                    PredictionManager.update_evaluation_status(
                         db, prediction.prediction_id, "COMPLETED"
                     )
                     stats["evaluated"] += 1
@@ -143,7 +143,7 @@ class BatchEvaluationService:
                     )
                 else:
                     # 更新为跳过，附带原因
-                    await PredictionManager.update_evaluation_status(
+                    PredictionManager.update_evaluation_status(
                         db,
                         prediction.prediction_id,
                         "SKIPPED",
@@ -162,7 +162,7 @@ class BatchEvaluationService:
             except Exception as e:
                 # 更新为失败
                 try:
-                    await PredictionManager.update_evaluation_status(
+                    PredictionManager.update_evaluation_status(
                         db, prediction.prediction_id, "FAILED"
                     )
                 except:
@@ -178,10 +178,10 @@ class BatchEvaluationService:
 
         # 提交所有更新
         try:
-            await db.commit()
+            db.commit()
         except Exception as e:
             logger.error(f"Failed to commit batch evaluation: {str(e)}", exc_info=True)
-            await db.rollback()
+            db.rollback()
             stats["failed"] += stats["evaluated"] + stats["skipped"]
             stats["evaluated"] = 0
             stats["skipped"] = 0
@@ -199,8 +199,8 @@ class BatchEvaluationService:
         return stats
 
     @staticmethod
-    async def aggregate_metrics_by_group(
-        db: AsyncSession,
+    def aggregate_metrics_by_group(
+        db: Session,
         group_by: str = "agent",
         window_days: int = 7,
     ) -> dict:

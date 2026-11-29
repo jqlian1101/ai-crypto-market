@@ -8,9 +8,7 @@
   "paths": {
     "/health": {
       "get": {
-        "tags": [
-          "system"
-        ],
+        "tags": ["system"],
         "summary": "存活探针",
         "description": "存活探针：进程活着即返回 200。",
         "operationId": "health_health_get",
@@ -100,9 +98,7 @@
     },
     "/ready": {
       "get": {
-        "tags": [
-          "system"
-        ],
+        "tags": ["system"],
         "summary": "就绪探针",
         "description": "就绪探针：检查数据库与 Redis 是否可达。\n\n任一依赖不可用时返回 503（``COMMON_SERVICE_UNAVAILABLE``）。",
         "operationId": "ready_ready_get",
@@ -192,9 +188,7 @@
     },
     "/metrics": {
       "get": {
-        "tags": [
-          "system"
-        ],
+        "tags": ["system"],
         "summary": "Prometheus 指标",
         "description": "Prometheus 指标暴露。",
         "operationId": "metrics_metrics_get",
@@ -284,9 +278,7 @@
     },
     "/api/v1/system/events": {
       "get": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "系统事件列表",
         "operationId": "list_system_events_api_v1_system_events_get",
         "security": [
@@ -430,9 +422,7 @@
     },
     "/api/v1/system/quality-events": {
       "get": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "数据质量事件列表",
         "operationId": "list_quality_events_api_v1_system_quality_events_get",
         "security": [
@@ -574,9 +564,7 @@
     },
     "/api/v1/market/overview": {
       "get": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "单资产多周期概览",
         "operationId": "market_overview_api_v1_market_overview_get",
         "security": [
@@ -697,9 +685,7 @@
     },
     "/api/v1/market/candles": {
       "get": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "K 线序列",
         "operationId": "list_candles_api_v1_market_candles_get",
         "security": [
@@ -839,9 +825,7 @@
     },
     "/api/v1/analysis/runs": {
       "post": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "Create Analysis Run",
         "operationId": "create_analysis_run_api_v1_analysis_runs_post",
         "security": [
@@ -965,9 +949,7 @@
     },
     "/api/v1/analysis/runs/{run_id}": {
       "get": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "Get Analysis Run",
         "operationId": "get_analysis_run_api_v1_analysis_runs__run_id__get",
         "security": [
@@ -1072,9 +1054,7 @@
     },
     "/api/v1/analysis/latest": {
       "get": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "Get Latest Analysis",
         "operationId": "get_latest_analysis_api_v1_analysis_latest_get",
         "security": [
@@ -1203,9 +1183,7 @@
     },
     "/api/v1/analysis/{analysis_id}": {
       "get": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "Get Analysis Report",
         "operationId": "get_analysis_report_api_v1_analysis__analysis_id__get",
         "security": [
@@ -1310,9 +1288,7 @@
     },
     "/api/v1/analysis/{analysis_id}/feedback": {
       "post": {
-        "tags": [
-          "v1"
-        ],
+        "tags": ["v1"],
         "summary": "Add Analysis Feedback",
         "operationId": "add_analysis_feedback_api_v1_analysis__analysis_id__feedback_post",
         "security": [
@@ -1490,20 +1466,12 @@
           }
         },
         "type": "object",
-        "required": [
-          "feedback_id",
-          "analysis_id",
-          "created_at"
-        ],
+        "required": ["feedback_id", "analysis_id", "created_at"],
         "title": "AnalysisFeedbackResponse"
       },
       "AnalysisMode": {
         "type": "string",
-        "enum": [
-          "LIVE",
-          "BACKFILL",
-          "RETROSPECTIVE"
-        ],
+        "enum": ["LIVE", "BACKFILL", "RETROSPECTIVE"],
         "title": "AnalysisMode"
       },
       "AnalysisReportContent": {
@@ -1621,11 +1589,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "summary",
-          "market_bias",
-          "time_horizon"
-        ],
+        "required": ["summary", "market_bias", "time_horizon"],
         "title": "AnalysisReportContent",
         "description": "面向用户的综合报告内容；不是 Agent 输出的拼接结果。"
       },
@@ -1783,28 +1747,19 @@
           },
           "market_type": {
             "type": "string",
-            "enum": [
-              "SPOT",
-              "USDM_FUTURES"
-            ],
+            "enum": ["SPOT", "USDM_FUTURES"],
             "title": "Market Type",
             "default": "SPOT"
           },
           "trigger": {
             "type": "string",
-            "enum": [
-              "MANUAL",
-              "SCHEDULED",
-              "ANOMALY"
-            ],
+            "enum": ["MANUAL", "SCHEDULED", "ANOMALY"],
             "title": "Trigger",
             "default": "MANUAL"
           }
         },
         "type": "object",
-        "required": [
-          "symbol"
-        ],
+        "required": ["symbol"],
         "title": "AnalysisRunRequest"
       },
       "AnalysisRunSchema": {
@@ -1909,14 +1864,7 @@
       },
       "AnalysisRunStatus": {
         "type": "string",
-        "enum": [
-          "QUEUED",
-          "RUNNING",
-          "COMPLETE",
-          "PARTIAL",
-          "FAILED",
-          "TIMEOUT"
-        ],
+        "enum": ["QUEUED", "RUNNING", "COMPLETE", "PARTIAL", "FAILED", "TIMEOUT"],
         "title": "AnalysisRunStatus"
       },
       "AnalysisScenario": {
@@ -1962,11 +1910,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "name",
-          "time_horizon",
-          "description"
-        ],
+        "required": ["name", "time_horizon", "description"],
         "title": "AnalysisScenario"
       },
       "CandlePayload": {
@@ -2037,21 +1981,12 @@
           },
           "market_type": {
             "type": "string",
-            "enum": [
-              "SPOT",
-              "USDM_FUTURES"
-            ],
+            "enum": ["SPOT", "USDM_FUTURES"],
             "title": "Market Type"
           },
           "timeframe": {
             "type": "string",
-            "enum": [
-              "1m",
-              "5m",
-              "15m",
-              "1h",
-              "4h"
-            ],
+            "enum": ["1m", "5m", "15m", "1h", "4h"],
             "title": "Timeframe"
           },
           "candles": {
@@ -2063,23 +1998,12 @@
           }
         },
         "type": "object",
-        "required": [
-          "symbol",
-          "market_type",
-          "timeframe",
-          "candles"
-        ],
+        "required": ["symbol", "market_type", "timeframe", "candles"],
         "title": "CandleSeries"
       },
       "DataQuality": {
         "type": "string",
-        "enum": [
-          "GOOD",
-          "DEGRADED",
-          "STALE",
-          "MISSING",
-          "INVALID"
-        ],
+        "enum": ["GOOD", "DEGRADED", "STALE", "MISSING", "INVALID"],
         "title": "DataQuality",
         "description": "4.3 的五态质量标记。"
       },
@@ -2112,11 +2036,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "code",
-          "message",
-          "request_id"
-        ],
+        "required": ["code", "message", "request_id"],
         "title": "ErrorBody",
         "description": "失败响应体（31.2）。"
       },
@@ -2127,9 +2047,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "error"
-        ],
+        "required": ["error"],
         "title": "ErrorResponse",
         "description": "失败响应封装。"
       },
@@ -2147,10 +2065,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "EventPage[QualityEventPayload]"
       },
       "EventPage_SystemEventPayload_": {
@@ -2167,10 +2082,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "EventPage[SystemEventPayload]"
       },
       "EvidenceRef": {
@@ -2264,13 +2176,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "evidence_id",
-          "source_type",
-          "source_path",
-          "snapshot_id",
-          "interpretation"
-        ],
+        "required": ["evidence_id", "source_type", "source_path", "snapshot_id", "interpretation"],
         "title": "EvidenceRef",
         "description": "可定位到冻结快照或工具结果的证据引用。"
       },
@@ -2290,11 +2196,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "count",
-          "useful_count",
-          "not_useful_count"
-        ],
+        "required": ["count", "useful_count", "not_useful_count"],
         "title": "FeedbackSummary"
       },
       "HealthPayload": {
@@ -2310,10 +2212,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "status",
-          "timestamp"
-        ],
+        "required": ["status", "timestamp"],
         "title": "HealthPayload"
       },
       "MarketOverview": {
@@ -2324,10 +2223,7 @@
           },
           "market_type": {
             "type": "string",
-            "enum": [
-              "SPOT",
-              "USDM_FUTURES"
-            ],
+            "enum": ["SPOT", "USDM_FUTURES"],
             "title": "Market Type"
           },
           "as_of": {
@@ -2344,12 +2240,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "symbol",
-          "market_type",
-          "as_of",
-          "timeframes"
-        ],
+        "required": ["symbol", "market_type", "as_of", "timeframes"],
         "title": "MarketOverview"
       },
       "PaginatedMeta": {
@@ -2383,11 +2274,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "request_id",
-          "generated_at",
-          "pagination"
-        ],
+        "required": ["request_id", "generated_at", "pagination"],
         "title": "PaginatedMeta"
       },
       "PaginationMeta": {
@@ -2429,11 +2316,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "limit",
-          "offset",
-          "has_more"
-        ],
+        "required": ["limit", "offset", "has_more"],
         "title": "PaginationMeta",
         "description": "分页 meta（31.2）。"
       },
@@ -2533,10 +2416,7 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": [
-              "ready",
-              "not_ready"
-            ],
+            "enum": ["ready", "not_ready"],
             "title": "Status"
           },
           "checks": {
@@ -2548,10 +2428,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "status",
-          "checks"
-        ],
+        "required": ["status", "checks"],
         "title": "ReadyPayload"
       },
       "ResponseMeta": {
@@ -2582,10 +2459,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "request_id",
-          "generated_at"
-        ],
+        "required": ["request_id", "generated_at"],
         "title": "ResponseMeta",
         "description": "非分页响应的 meta。"
       },
@@ -2611,20 +2485,12 @@
           }
         },
         "type": "object",
-        "required": [
-          "up",
-          "down",
-          "flat"
-        ],
+        "required": ["up", "down", "flat"],
         "title": "ScenarioProbability"
       },
       "Severity": {
         "type": "string",
-        "enum": [
-          "INFO",
-          "WARN",
-          "CRITICAL"
-        ],
+        "enum": ["INFO", "WARN", "CRITICAL"],
         "title": "Severity"
       },
       "SuccessResponse_AnalysisFeedbackResponse_": {
@@ -2638,10 +2504,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "SuccessResponse[AnalysisFeedbackResponse]"
       },
       "SuccessResponse_AnalysisReportSchema_": {
@@ -2655,10 +2518,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "SuccessResponse[AnalysisReportSchema]"
       },
       "SuccessResponse_AnalysisRunSchema_": {
@@ -2672,10 +2532,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "SuccessResponse[AnalysisRunSchema]"
       },
       "SuccessResponse_CandleSeries_": {
@@ -2689,10 +2546,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "SuccessResponse[CandleSeries]"
       },
       "SuccessResponse_HealthPayload_": {
@@ -2706,10 +2560,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "SuccessResponse[HealthPayload]"
       },
       "SuccessResponse_MarketOverview_": {
@@ -2723,10 +2574,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "SuccessResponse[MarketOverview]"
       },
       "SuccessResponse_ReadyPayload_": {
@@ -2740,10 +2588,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "SuccessResponse[ReadyPayload]"
       },
       "SuccessResponse_Union_AnalysisReportSchema__NoneType__": {
@@ -2764,10 +2609,7 @@
         },
         "additionalProperties": true,
         "type": "object",
-        "required": [
-          "data",
-          "meta"
-        ],
+        "required": ["data", "meta"],
         "title": "SuccessResponse[Union[AnalysisReportSchema, NoneType]]"
       },
       "SystemEventPayload": {
@@ -2799,27 +2641,14 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "occurred_at",
-          "severity",
-          "category",
-          "message",
-          "context"
-        ],
+        "required": ["id", "occurred_at", "severity", "category", "message", "context"],
         "title": "SystemEventPayload"
       },
       "TimeframeOverview": {
         "properties": {
           "timeframe": {
             "type": "string",
-            "enum": [
-              "1m",
-              "5m",
-              "15m",
-              "1h",
-              "4h"
-            ],
+            "enum": ["1m", "5m", "15m", "1h", "4h"],
             "title": "Timeframe"
           },
           "latest": {
@@ -2838,11 +2667,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "timeframe",
-          "latest",
-          "candle_count"
-        ],
+        "required": ["timeframe", "latest", "candle_count"],
         "title": "TimeframeOverview"
       }
     },

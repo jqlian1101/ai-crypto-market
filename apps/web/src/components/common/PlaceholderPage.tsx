@@ -29,8 +29,15 @@ export interface PlaceholderPageProps {
  * 这样保证**六种状态全部被显式实现**，而不是渲染一个假的空页面。
  */
 export function PlaceholderPage(props: PlaceholderPageProps) {
-  const { title, description, apiPath, pollSeconds = 60, emptyNextStep, emptyActionHref, emptyActionLabel } =
-    props;
+  const {
+    title,
+    description,
+    apiPath,
+    pollSeconds = 60,
+    emptyNextStep,
+    emptyActionHref,
+    emptyActionLabel,
+  } = props;
 
   const query = usePollingQuery<unknown>({
     queryKey: ["placeholder", apiPath],

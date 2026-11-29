@@ -13,7 +13,7 @@ from typing import Optional, List
 from decimal import Decimal
 
 from sqlalchemy import and_, select, func
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from aicrypto.infrastructure.database.models.evaluation import (
     Prediction,
@@ -133,8 +133,8 @@ class EvaluationApiService:
     """评估数据 API 服务"""
 
     @staticmethod
-    async def get_prediction_accuracy_ranking(
-        db: AsyncSession,
+    def get_prediction_accuracy_ranking(
+        db: Session,
         limit: int = 20,
         window_days: int = 7,
     ) -> List[PredictionAccuracyRankItem]:
@@ -174,8 +174,8 @@ class EvaluationApiService:
             return []
 
     @staticmethod
-    async def get_brier_score_timeseries(
-        db: AsyncSession,
+    def get_brier_score_timeseries(
+        db: Session,
         agent_id: str,
         interval_hours: int = 1,
         lookback_days: int = 7,
@@ -212,8 +212,8 @@ class EvaluationApiService:
             return []
 
     @staticmethod
-    async def get_rule_effectiveness_ranking(
-        db: AsyncSession,
+    def get_rule_effectiveness_ranking(
+        db: Session,
         limit: int = 20,
         window_days: int = 7,
     ) -> List[RuleEffectivenessRankItem]:
@@ -246,7 +246,7 @@ class EvaluationApiService:
                 .limit(limit)
             )
 
-            result = await db.execute(stmt)
+            result = db.execute(stmt)
             evaluations = result.scalars().all()
 
             # 转换为排行项
@@ -274,8 +274,8 @@ class EvaluationApiService:
             return []
 
     @staticmethod
-    async def get_asset_performance_heatmap(
-        db: AsyncSession,
+    def get_asset_performance_heatmap(
+        db: Session,
         window_days: int = 7,
     ) -> dict:
         """
@@ -315,7 +315,7 @@ class EvaluationApiService:
             return {"symbols": [], "agents": [], "data": []}
 
     @staticmethod
-    async def get_evaluation_summary(db: AsyncSession) -> dict:
+    def get_evaluation_summary(db: Session) -> dict:
         """
         获取评估系统总体统计
 
@@ -335,12 +335,12 @@ class EvaluationApiService:
         try:
             # 查询预测统计
             predictions_stmt = select(func.count(Prediction.prediction_id))
-            result = await db.execute(predictions_stmt)
+            result = db.execute(predictions_stmt)
             total_predictions = result.scalar() or 0
 
             # 查询已评估统计
             evaluations_stmt = select(func.count(PredictionEvaluation.evaluation_id))
-            result = await db.execute(evaluations_stmt)
+            result = db.execute(evaluations_stmt)
             evaluated = result.scalar() or 0
 
             # 查询待评估
@@ -348,7 +348,7 @@ class EvaluationApiService:
                 select(func.count(Prediction.prediction_id))
                 .where(Prediction.evaluation_status == "PENDING")
             )
-            result = await db.execute(pending_stmt)
+            result = db.execute(pending_stmt)
             pending = result.scalar() or 0
 
             # 查询准确率平均值
@@ -356,7 +356,7 @@ class EvaluationApiService:
                 select(func.avg(PredictionEvaluation.direction_is_correct.cast(float)))
                 .where(PredictionEvaluation.is_valid == True)
             )
-            result = await db.execute(accuracy_stmt)
+            result = db.execute(accuracy_stmt)
             accuracy_avg = (result.scalar() or 0) * 100  # 转换为百分比
 
             # 查询 Brier 平均值
@@ -364,12 +364,12 @@ class EvaluationApiService:
                 select(func.avg(PredictionEvaluation.brier_score))
                 .where(PredictionEvaluation.brier_is_valid == True)
             )
-            result = await db.execute(brier_stmt)
+            result = db.execute(brier_stmt)
             brier_avg = result.scalar() or None
 
             # 最后评估时刻
             last_eval_stmt = select(func.max(PredictionEvaluation.evaluated_at))
-            result = await db.execute(last_eval_stmt)
+            result = db.execute(last_eval_stmt)
             last_evaluation_at = result.scalar()
 
             logger.info(

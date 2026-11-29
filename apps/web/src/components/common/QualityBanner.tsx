@@ -72,12 +72,8 @@ export function QualityBanner(props: QualityBannerProps) {
       {isStale && lastUpdated ? (
         <span className="ml-2">最后更新于 {formatRelative(lastUpdated)} 前</span>
       ) : null}
-      {isMissing ? (
-        <span className="ml-2">该区块无可用数据，未显示数值以避免误导。</span>
-      ) : null}
-      {isStale && hideRealtime ? (
-        <span className="ml-2">实时价格已隐藏。</span>
-      ) : null}
+      {isMissing ? <span className="ml-2">该区块无可用数据，未显示数值以避免误导。</span> : null}
+      {isStale && hideRealtime ? <span className="ml-2">实时价格已隐藏。</span> : null}
     </div>
   );
 }

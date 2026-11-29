@@ -24,6 +24,8 @@ describe("EvidenceBlock", () => {
     render(<EvidenceBlock supporting={[{ text: "x" }]} opposing={[]} />);
     // 支持侧有 1 条，反对侧为空 → 仅反对侧出现空态提示
     expect(screen.getAllByTestId("evidence-empty")).toHaveLength(1);
-    expect(screen.getByTestId("evidence-column-down")).toHaveTextContent("本次分析未提供反对证据。");
+    expect(screen.getByTestId("evidence-column-down")).toHaveTextContent(
+      "本次分析未提供反对证据。",
+    );
   });
 });

@@ -31,13 +31,7 @@ export type MetricConfidence = "NORMAL" | "LOW_CONFIDENCE" | "INSUFFICIENT_SAMPL
 
 /** 评估维度（PRD 30.5）。 */
 export type EvaluationDimension =
-  | "DIRECTION"
-  | "PRICE"
-  | "INTERVAL"
-  | "TARGET"
-  | "RISK"
-  | "PROBABILITY"
-  | "ECONOMIC";
+  "DIRECTION" | "PRICE" | "INTERVAL" | "TARGET" | "RISK" | "PROBABILITY" | "ECONOMIC";
 
 /** 信号类型（四层统一，PRD 4.9）。 */
 export type SignalType = "MARKET_BIAS" | "MARKET_OPPORTUNITY" | "TRADE_SETUP" | "EXECUTABLE_SIGNAL";

@@ -13,7 +13,7 @@ from typing import Optional
 from uuid import uuid4
 
 from sqlalchemy import and_, desc, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from aicrypto.infrastructure.logging import get_logger
 from aicrypto.domain.evaluation.evaluation_spec import (
@@ -29,8 +29,8 @@ class SignalManager:
     """信号注册与管理"""
 
     @staticmethod
-    async def register_signal(
-        db: AsyncSession,
+    def register_signal(
+        db: Session,
         snapshot_id: str,
         rule_id: str,
         symbol: str,
@@ -82,7 +82,7 @@ class SignalManager:
             published_at = dt.utcnow()
 
         # 获取基准价 P0：已接收的最新成交价，新鲜度 ≤5s
-        reference_price_data = await SignalManager._get_reference_price(
+        reference_price_data = SignalManager._get_reference_price(
             db, symbol, market_type, published_at
         )
 
@@ -133,7 +133,7 @@ class SignalManager:
         )
 
         db.add(signal)
-        await db.flush()
+        db.flush()
 
         logger.info(
             f"Registered signal {signal_id}",
@@ -150,8 +150,8 @@ class SignalManager:
         return signal
 
     @staticmethod
-    async def _get_reference_price(
-        db: AsyncSession,
+    def _get_reference_price(
+        db: Session,
         symbol: str,
         market_type: str,
         published_at: dt,
@@ -181,7 +181,7 @@ class SignalManager:
             .limit(1)
         )
 
-        result = await db.execute(stmt)
+        result = db.execute(stmt)
         trade = result.scalar_one_or_none()
 
         if trade:

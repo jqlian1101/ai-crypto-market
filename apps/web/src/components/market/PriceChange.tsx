@@ -18,7 +18,10 @@ export function PriceChange(props: PriceChangeProps) {
 
   if (hidden || value === null) {
     return (
-      <span className={`text-sm text-slate-400 ${className ?? ""}`} data-testid="price-change-hidden">
+      <span
+        className={`text-sm text-slate-400 ${className ?? ""}`}
+        data-testid="price-change-hidden"
+      >
         —
       </span>
     );
@@ -29,7 +32,10 @@ export function PriceChange(props: PriceChangeProps) {
   const colorClass = isFlat ? "text-slate-600" : isUp ? "text-market-up" : "text-market-down";
 
   return (
-    <span className={`text-sm font-mono tabular-nums ${colorClass} ${className ?? ""}`} data-testid="price-change">
+    <span
+      className={`font-mono text-sm tabular-nums ${colorClass} ${className ?? ""}`}
+      data-testid="price-change"
+    >
       {isUp ? "+" : ""}
       {value.toFixed(2)}%
     </span>

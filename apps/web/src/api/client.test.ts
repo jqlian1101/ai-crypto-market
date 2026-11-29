@@ -62,7 +62,10 @@ describe("api client", () => {
     });
     vi.spyOn(apiClient, "request").mockImplementation(requestSpy as never);
 
-    await apiRequest("/api/v1/test", { etag: 'W/"x"', lastModified: "Wed, 01 Jan 2026 00:00:00 GMT" });
+    await apiRequest("/api/v1/test", {
+      etag: 'W/"x"',
+      lastModified: "Wed, 01 Jan 2026 00:00:00 GMT",
+    });
 
     const config = requestSpy.mock.calls[0]?.[0];
     expect(config.headers["If-None-Match"]).toBe('W/"x"');

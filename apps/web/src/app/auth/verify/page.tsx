@@ -39,7 +39,8 @@ export default function AuthVerifyPage() {
         <section>
           <h1 className="text-xl font-semibold tracking-tight">访问令牌</h1>
           <p className="mt-1 text-sm text-slate-500">
-            令牌保存在当前标签页会话中（sessionStorage），不会写入 localStorage，也不会出现在 URL 中。
+            令牌保存在当前标签页会话中（sessionStorage），不会写入 localStorage，也不会出现在 URL
+            中。
           </p>
         </section>
 

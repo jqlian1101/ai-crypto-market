@@ -8,12 +8,7 @@ import { MarketRegimeBadge } from "@/components/market/MarketRegimeBadge";
  */
 describe("MarketRegimeBadge", () => {
   it("多周期不一致时并列展示多个徽标", () => {
-    render(
-      <MarketRegimeBadge
-        regimes={["UPTREND", "RANGE"]}
-        timeframeLabels={["1h", "4h"]}
-      />,
-    );
+    render(<MarketRegimeBadge regimes={["UPTREND", "RANGE"]} timeframeLabels={["1h", "4h"]} />);
     const badges = screen.getAllByTestId("market-regime-badge");
     expect(badges).toHaveLength(2);
     expect(badges[0]).toHaveAttribute("data-regime", "UPTREND");

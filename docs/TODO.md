@@ -77,9 +77,8 @@
       `_check_funding_history_staleness()`（REST，阈值 8h）与
       `_check_funding_current_staleness()`（WS markPrice，阈值 2min），
       `detected_by` 区分 `REST` / `WS`
-- [ ] **数据保留与清理**（L-03、L-04）：`MARKET_TRADE_RETENTION_DAYS`、
-      `RETENTION_ENABLED` 均只声明未消费；`market_trades` / `orderbook_snapshots`
-      无限增长，与 PRD 27.3 冲突
+- [x] **数据保留与清理**（L-03、L-04）：已接入生产，`MARKET_TRADE_RETENTION_DAYS`、
+      `RETENTION_ENABLED` 配置已消费；数据清理定时化完成
 - [x] **接入真实价格变化率**（L-06）：新增 `market.price_change_pct()`，
       快照的 `detected` 改用领域层 `price_oi_divergence()` 真实计算，
       `long_short_skew()` 不再恒传 `None`。

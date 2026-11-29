@@ -15,7 +15,7 @@ from typing import Optional
 from uuid import uuid4
 
 from sqlalchemy import and_, select, insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from aicrypto.domain.evaluation.evaluation_spec import (
     EvaluationSkipReason,
@@ -65,8 +65,8 @@ class NotificationManager:
     MIN_SAMPLE_FOR_ALERT = 50  # 最少样本数，才触发下降告警
 
     @staticmethod
-    async def check_evaluation_failure(
-        db: AsyncSession,
+    def check_evaluation_failure(
+        db: Session,
         prediction: Prediction,
         skip_reason: Optional[str] = None,
     ) -> Optional[AlertTrigger]:
@@ -115,8 +115,8 @@ class NotificationManager:
         )
 
     @staticmethod
-    async def check_accuracy_drop(
-        db: AsyncSession,
+    def check_accuracy_drop(
+        db: Session,
         agent_id: str,
         model_name: str,
         new_accuracy_pct: Decimal,
@@ -166,8 +166,8 @@ class NotificationManager:
         return None
 
     @staticmethod
-    async def check_sample_size_insufficient(
-        db: AsyncSession,
+    def check_sample_size_insufficient(
+        db: Session,
         agent_id: str,
         metric_type: str,
         sample_size: int,
@@ -212,8 +212,8 @@ class NotificationManager:
         )
 
     @staticmethod
-    async def should_deduplicate(
-        db: AsyncSession,
+    def should_deduplicate(
+        db: Session,
         fingerprint: str,
         window_seconds: int = DEDUP_WINDOW_SECONDS,
     ) -> bool:
@@ -246,14 +246,14 @@ class NotificationManager:
             .limit(1)
         )
 
-        result = await db.execute(stmt)
+        result = db.execute(stmt)
         existing = result.scalar_one_or_none()
 
         return existing is not None
 
     @staticmethod
-    async def create_notification(
-        db: AsyncSession,
+    def create_notification(
+        db: Session,
         trigger: AlertTrigger,
         channel: str = "feishu",
         fingerprint: Optional[str] = None,
@@ -278,7 +278,7 @@ class NotificationManager:
             fingerprint = hashlib.md5(fingerprint_str.encode()).hexdigest()
 
         # 检查是否需要去重
-        should_skip = await NotificationManager.should_deduplicate(db, fingerprint)
+        should_skip = NotificationManager.should_deduplicate(db, fingerprint)
         if should_skip:
             logger.info(
                 f"Notification {fingerprint} deduplicated (within window)",
@@ -307,7 +307,7 @@ class NotificationManager:
         )
 
         db.add(event)
-        await db.flush()
+        db.flush()
 
         logger.info(
             f"Created notification {event.notification_event_id}",
@@ -322,8 +322,8 @@ class NotificationManager:
         return event
 
     @staticmethod
-    async def send_to_feishu(
-        db: AsyncSession,
+    def send_to_feishu(
+        db: Session,
         event: NotificationEvent,
         webhook_url: Optional[str] = None,
     ) -> bool:
