@@ -295,12 +295,12 @@ DEFAULT_WHITELIST: tuple[WhitelistEntry, ...] = (
     # ---- P7 评估口径 ----
     WhitelistEntry(
         "LLM_DAILY_TOKEN_BUDGET",
-        reason="TODO 已明确「暂不做成本优化，仅保留成本分析」（PRD 24.2 延后清单）",
+        reason="2026-12-01 决定仅记录成本、不设硬上限；待真实成本数据积累后再决定是否启用（PRD 24.2）",
         planned_for=None,
     ),
     WhitelistEntry(
         "LLM_DAILY_COST_BUDGET_USD",
-        reason="TODO 已明确「暂不做成本优化，仅保留成本分析」（PRD 24.2 延后清单）",
+        reason="2026-12-01 决定仅记录成本、不设硬上限；待真实成本数据积累后再决定是否启用（PRD 24.2）",
         planned_for=None,
     ),
     # ---- P9 / 运维 ----

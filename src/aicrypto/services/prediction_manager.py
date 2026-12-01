@@ -9,15 +9,14 @@
 
 from datetime import datetime as dt
 from decimal import Decimal
-from typing import Optional
 from uuid import uuid4
 
 from sqlalchemy import and_, select, update
 from sqlalchemy.orm import Session
 
-from aicrypto.infrastructure.logging import get_logger
 from aicrypto.infrastructure.database.models.evaluation import Prediction
 from aicrypto.infrastructure.database.models.report import AnalysisRunRecord
+from aicrypto.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -32,17 +31,17 @@ class PredictionManager:
         symbol: str,
         market_type: str,
         direction: str,
-        confidence: Optional[Decimal] = None,
-        probability_up: Optional[Decimal] = None,
-        probability_down: Optional[Decimal] = None,
-        probability_flat: Optional[Decimal] = None,
-        price_target: Optional[Decimal] = None,
-        price_interval_lower: Optional[Decimal] = None,
-        price_interval_upper: Optional[Decimal] = None,
-        prediction_window_start: Optional[dt] = None,
-        prediction_window_end: Optional[dt] = None,
-        expiry_at: Optional[dt] = None,
-        signal_ids: Optional[list[str]] = None,
+        confidence: Decimal | None = None,
+        probability_up: Decimal | None = None,
+        probability_down: Decimal | None = None,
+        probability_flat: Decimal | None = None,
+        price_target: Decimal | None = None,
+        price_interval_lower: Decimal | None = None,
+        price_interval_upper: Decimal | None = None,
+        prediction_window_start: dt | None = None,
+        prediction_window_end: dt | None = None,
+        expiry_at: dt | None = None,
+        signal_ids: list[str] | None = None,
     ) -> Prediction:
         """
         登记单条预测（通常从分析报告提取）
@@ -75,9 +74,7 @@ class PredictionManager:
 
         # 获取分析运行以提取发布时刻
         result = db.execute(
-            select(AnalysisRunRecord).where(
-                AnalysisRunRecord.run_id == analysis_run_id
-            )
+            select(AnalysisRunRecord).where(AnalysisRunRecord.run_id == analysis_run_id)
         )
         analysis_run = result.scalar_one_or_none()
         if not analysis_run:
@@ -126,7 +123,7 @@ class PredictionManager:
     @staticmethod
     def mark_expired(
         db: Session,
-        as_of: Optional[dt] = None,
+        as_of: dt | None = None,
     ) -> int:
         """
         标记所有已到期的预测（is_expired=true）
@@ -153,16 +150,19 @@ class PredictionManager:
                 )
             )
             .values(is_expired=True)
+            .returning(Prediction.prediction_id)
         )
 
-        result = db.execute(stmt)
-        expired_count = result.rowcount
+        expired_count = len(db.execute(stmt).scalars().all())
 
         if expired_count > 0:
-            logger.info(f"Marked {expired_count} predictions as expired", extra={
-                "expired_count": expired_count,
-                "as_of": as_of,
-            })
+            logger.info(
+                f"Marked {expired_count} predictions as expired",
+                extra={
+                    "expired_count": expired_count,
+                    "as_of": as_of,
+                },
+            )
 
         return expired_count
 
@@ -205,7 +205,7 @@ class PredictionManager:
         db: Session,
         prediction_id: str,
         new_status: str,
-        skip_reason: Optional[str] = None,
+        skip_reason: str | None = None,
     ) -> Prediction:
         """
         更新预测的评估状态

@@ -7,9 +7,8 @@ Create Date: 2026-11-28 22:50:00.000000
 P7 评估表：信号注册、预测追踪、异动规则评估
 """
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "0013_evaluation_tables"
@@ -44,12 +43,8 @@ def upgrade() -> None:
             comment="Probabilities for UP/DOWN/FLAT scenarios",
         ),
         sa.Column("price_target", sa.Numeric(precision=20, scale=8), nullable=True),
-        sa.Column(
-            "price_interval_lower", sa.Numeric(precision=20, scale=8), nullable=True
-        ),
-        sa.Column(
-            "price_interval_upper", sa.Numeric(precision=20, scale=8), nullable=True
-        ),
+        sa.Column("price_interval_lower", sa.Numeric(precision=20, scale=8), nullable=True),
+        sa.Column("price_interval_upper", sa.Numeric(precision=20, scale=8), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(),
@@ -97,12 +92,8 @@ def upgrade() -> None:
         sa.Column("probability_down", sa.Numeric(precision=5, scale=4), nullable=True),
         sa.Column("probability_flat", sa.Numeric(precision=5, scale=4), nullable=True),
         sa.Column("price_target", sa.Numeric(precision=20, scale=8), nullable=True),
-        sa.Column(
-            "price_interval_lower", sa.Numeric(precision=20, scale=8), nullable=True
-        ),
-        sa.Column(
-            "price_interval_upper", sa.Numeric(precision=20, scale=8), nullable=True
-        ),
+        sa.Column("price_interval_lower", sa.Numeric(precision=20, scale=8), nullable=True),
+        sa.Column("price_interval_upper", sa.Numeric(precision=20, scale=8), nullable=True),
         sa.Column("expiry_at", sa.DateTime(), nullable=False),
         sa.Column("is_expired", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column(
@@ -192,7 +183,9 @@ def upgrade() -> None:
         "anomaly_evaluations",
         ["rule_id", "symbol", "window_start"],
     )
-    op.create_index("idx_anomaly_eval_window", "anomaly_evaluations", ["window_start", "window_end"])
+    op.create_index(
+        "idx_anomaly_eval_window", "anomaly_evaluations", ["window_start", "window_end"]
+    )
 
 
 def downgrade() -> None:

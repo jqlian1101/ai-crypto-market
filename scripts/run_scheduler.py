@@ -6,14 +6,12 @@
 
 import asyncio
 import signal
-import logging
-import logging.config
 from datetime import datetime as dt
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from aicrypto.infrastructure.logging import get_logger
-from aicrypto.services.scheduled_tasks import SCHEDULED_TASKS, register_tasks_with_scheduler
+from aicrypto.services.scheduled_tasks import register_tasks_with_scheduler
 
 logger = get_logger(__name__)
 
@@ -52,12 +50,14 @@ class SchedulerManager:
                     extra={
                         "job_id": job.id,
                         "trigger": str(job.trigger),
-                        "next_run_time": job.next_run_time.isoformat() if job.next_run_time else None,
+                        "next_run_time": job.next_run_time.isoformat()
+                        if job.next_run_time
+                        else None,
                     },
                 )
 
         except Exception as e:
-            logger.error(f"Failed to start scheduler: {str(e)}", exc_info=True)
+            logger.error(f"Failed to start scheduler: {e!s}", exc_info=True)
             raise
 
     async def stop(self):
@@ -79,7 +79,7 @@ class SchedulerManager:
             logger.info("Received interrupt signal")
             await self.stop()
         except Exception as e:
-            logger.error(f"Scheduler error: {str(e)}", exc_info=True)
+            logger.error(f"Scheduler error: {e!s}", exc_info=True)
             await self.stop()
             raise
 
@@ -116,5 +116,5 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except Exception as e:
-        logger.error(f"Fatal error: {str(e)}", exc_info=True)
+        logger.error(f"Fatal error: {e!s}", exc_info=True)
         sys.exit(1)

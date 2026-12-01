@@ -4,25 +4,25 @@ API 路由集成测试
 验证所有新增的 15 个端点
 """
 
-import pytest
-from datetime import datetime as dt, timedelta
+from datetime import datetime as dt
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from aicrypto.api.main import app
 from aicrypto.infrastructure.database.base import Base
+from aicrypto.infrastructure.database.models.analysis import AgentRun
+from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent
 from aicrypto.infrastructure.database.models.evaluation import (
     Prediction,
-    PredictionEvaluation,
 )
-from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent
-from aicrypto.infrastructure.database.models.scheduler import JobRun
 from aicrypto.infrastructure.database.models.notification import NotificationEvent
-from aicrypto.infrastructure.database.models.analysis import AgentRun
+from aicrypto.infrastructure.database.models.scheduler import JobRun
 from aicrypto.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -43,26 +43,28 @@ def test_db():
 @pytest.fixture
 def client(test_db: Session):
     """使用测试数据库的 FastAPI 测试客户端。"""
+
     # 重写依赖注入，使用测试数据库
     def get_db_override():
         yield test_db
-    
+
     from aicrypto.infrastructure.database.session import get_db
+
     app.dependency_overrides[get_db] = get_db_override
-    
+
     with TestClient(app) as client:
         yield client
-    
+
     app.dependency_overrides.clear()
 
 
 class TestEvaluationEndpoints:
     """P7 评估系统路由测试"""
-    
+
     def test_evaluation_summary(self, test_db: Session, client: TestClient):
         """测试 GET /api/v1/evaluation/summary"""
         logger.info("Testing GET /api/v1/evaluation/summary...")
-        
+
         # 创建一些测试数据
         now = dt.utcnow()
         prediction = Prediction(
@@ -85,7 +87,7 @@ class TestEvaluationEndpoints:
         )
         test_db.add(prediction)
         test_db.commit()
-        
+
         response = client.get("/api/v1/evaluation/summary")
         assert response.status_code == 200
         data = response.json()
@@ -93,11 +95,11 @@ class TestEvaluationEndpoints:
         assert "data" in data
         assert data["data"]["total_predictions"] >= 1
         logger.info("✅ Evaluation summary test passed")
-    
+
     def test_evaluation_accuracy_ranking(self, client: TestClient):
         """测试 GET /api/v1/evaluation/accuracy-ranking"""
         logger.info("Testing GET /api/v1/evaluation/accuracy-ranking...")
-        
+
         response = client.get("/api/v1/evaluation/accuracy-ranking?limit=10")
         assert response.status_code == 200
         data = response.json()
@@ -105,25 +107,25 @@ class TestEvaluationEndpoints:
         assert "data" in data
         assert isinstance(data["data"], list)
         logger.info("✅ Accuracy ranking test passed")
-    
+
     def test_evaluation_summary_params(self, client: TestClient):
         """测试参数验证"""
         logger.info("Testing parameter validation...")
-        
+
         # 测试无效的 limit
         response = client.get("/api/v1/evaluation/accuracy-ranking?limit=1000")
         assert response.status_code == 422  # 验证错误
-        
+
         logger.info("✅ Parameter validation test passed")
 
 
 class TestPredictionEndpoints:
     """预测管理路由测试"""
-    
+
     def test_predictions_list(self, test_db: Session, client: TestClient):
         """测试 GET /api/v1/predictions"""
         logger.info("Testing GET /api/v1/predictions...")
-        
+
         # 创建测试数据
         now = dt.utcnow()
         for i in range(3):
@@ -147,7 +149,7 @@ class TestPredictionEndpoints:
             )
             test_db.add(prediction)
         test_db.commit()
-        
+
         response = client.get("/api/v1/predictions?limit=10")
         assert response.status_code == 200
         data = response.json()
@@ -155,11 +157,11 @@ class TestPredictionEndpoints:
         assert "total" in data["data"]
         assert data["data"]["total"] >= 3
         logger.info("✅ Predictions list test passed")
-    
+
     def test_predictions_filter_by_symbol(self, test_db: Session, client: TestClient):
         """测试按 symbol 筛选"""
         logger.info("Testing predictions filter by symbol...")
-        
+
         response = client.get("/api/v1/predictions?symbol=BTCUSDT")
         assert response.status_code == 200
         data = response.json()
@@ -171,11 +173,11 @@ class TestPredictionEndpoints:
 
 class TestAnomalyEndpoints:
     """异动事件路由测试"""
-    
+
     def test_anomalies_list(self, test_db: Session, client: TestClient):
         """测试 GET /api/v1/anomalies"""
         logger.info("Testing GET /api/v1/anomalies...")
-        
+
         # 创建测试数据
         now = dt.utcnow()
         for i in range(2):
@@ -193,7 +195,7 @@ class TestAnomalyEndpoints:
             )
             test_db.add(anomaly)
         test_db.commit()
-        
+
         response = client.get("/api/v1/anomalies")
         assert response.status_code == 200
         data = response.json()
@@ -204,11 +206,11 @@ class TestAnomalyEndpoints:
 
 class TestJobRunEndpoints:
     """任务运行路由测试"""
-    
+
     def test_job_runs_list(self, test_db: Session, client: TestClient):
         """测试 GET /api/v1/jobs/runs"""
         logger.info("Testing GET /api/v1/jobs/runs...")
-        
+
         # 创建测试数据
         now = dt.utcnow()
         for i in range(2):
@@ -223,7 +225,7 @@ class TestJobRunEndpoints:
             )
             test_db.add(job_run)
         test_db.commit()
-        
+
         response = client.get("/api/v1/jobs/runs")
         assert response.status_code == 200
         data = response.json()
@@ -234,11 +236,11 @@ class TestJobRunEndpoints:
 
 class TestNotificationEndpoints:
     """通知投递路由测试"""
-    
+
     def test_deliveries_list(self, test_db: Session, client: TestClient):
         """测试 GET /api/v1/notifications/deliveries"""
         logger.info("Testing GET /api/v1/notifications/deliveries...")
-        
+
         # 创建测试数据
         now = dt.utcnow()
         for i in range(2):
@@ -259,7 +261,7 @@ class TestNotificationEndpoints:
             )
             test_db.add(event)
         test_db.commit()
-        
+
         response = client.get("/api/v1/notifications/deliveries")
         assert response.status_code == 200
         data = response.json()
@@ -270,11 +272,11 @@ class TestNotificationEndpoints:
 
 class TestAgentEndpoints:
     """Agent 信息路由测试"""
-    
+
     def test_agents_list(self, test_db: Session, client: TestClient):
         """测试 GET /api/v1/agents"""
         logger.info("Testing GET /api/v1/agents...")
-        
+
         # 创建测试数据
         now = dt.utcnow()
         for i in range(2):
@@ -295,7 +297,7 @@ class TestAgentEndpoints:
             )
             test_db.add(run)
         test_db.commit()
-        
+
         response = client.get("/api/v1/agents")
         assert response.status_code == 200
         data = response.json()

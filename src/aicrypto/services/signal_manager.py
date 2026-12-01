@@ -7,20 +7,20 @@
 3. 追踪与预测的关联关系
 """
 
-from datetime import datetime as dt, timedelta
+from datetime import datetime as dt
+from datetime import timedelta
 from decimal import Decimal
-from typing import Optional
 from uuid import uuid4
 
 from sqlalchemy import and_, desc, select
 from sqlalchemy.orm import Session
 
-from aicrypto.infrastructure.logging import get_logger
 from aicrypto.domain.evaluation.evaluation_spec import (
     REFERENCE_PRICE_MAX_STALENESS_SECONDS,
 )
 from aicrypto.infrastructure.database.models.evaluation import Signal
-from aicrypto.infrastructure.database.models.market import Trade
+from aicrypto.infrastructure.database.models.market import MarketTrade
+from aicrypto.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -36,16 +36,16 @@ class SignalManager:
         symbol: str,
         market_type: str,
         direction: str,
-        confidence: Optional[Decimal] = None,
-        scenario_probabilities: Optional[dict] = None,
-        price_target: Optional[Decimal] = None,
-        price_interval_lower: Optional[Decimal] = None,
-        price_interval_upper: Optional[Decimal] = None,
-        signal_window_start: Optional[dt] = None,
-        signal_window_end: Optional[dt] = None,
-        prediction_window_start: Optional[dt] = None,
-        prediction_window_end: Optional[dt] = None,
-        published_at: Optional[dt] = None,
+        confidence: Decimal | None = None,
+        scenario_probabilities: dict | None = None,
+        price_target: Decimal | None = None,
+        price_interval_lower: Decimal | None = None,
+        price_interval_upper: Decimal | None = None,
+        signal_window_start: dt | None = None,
+        signal_window_end: dt | None = None,
+        prediction_window_start: dt | None = None,
+        prediction_window_end: dt | None = None,
+        published_at: dt | None = None,
     ) -> Signal:
         """
         注册信号并冻结基准价 P0
@@ -87,9 +87,7 @@ class SignalManager:
         )
 
         if not reference_price_data:
-            raise ValueError(
-                f"Cannot get reference price for {symbol} at {published_at}"
-            )
+            raise ValueError(f"Cannot get reference price for {symbol} at {published_at}")
 
         reference_price, reference_price_at, reference_price_source = reference_price_data
 
@@ -155,7 +153,7 @@ class SignalManager:
         symbol: str,
         market_type: str,
         published_at: dt,
-    ) -> Optional[tuple[Decimal, dt, str]]:
+    ) -> tuple[Decimal, dt, str] | None:
         """
         获取基准价 P0（已接收的最新成交价）
 
@@ -168,16 +166,16 @@ class SignalManager:
         window_start = published_at - timedelta(seconds=REFERENCE_PRICE_MAX_STALENESS_SECONDS)
 
         stmt = (
-            select(Trade)
+            select(MarketTrade)
             .where(
                 and_(
-                    Trade.symbol == symbol,
-                    Trade.market_type == market_type,
-                    Trade.received_at <= published_at,
-                    Trade.received_at >= window_start,
+                    MarketTrade.symbol == symbol,
+                    MarketTrade.market_type == market_type,
+                    MarketTrade.received_at <= published_at,
+                    MarketTrade.received_at >= window_start,
                 )
             )
-            .order_by(desc(Trade.received_at))
+            .order_by(desc(MarketTrade.received_at))
             .limit(1)
         )
 

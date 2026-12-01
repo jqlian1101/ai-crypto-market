@@ -2,11 +2,12 @@
 聚合指标计算的单元测试
 """
 
-import pytest
 from decimal import Decimal
 
+import pytest
+
 from aicrypto.domain.evaluation.evaluation_spec import SampleSizeStatus
-from aicrypto.services.metrics_aggregation import MetricsGroup, MetricsAggregator
+from aicrypto.services.metrics_aggregation import MetricsAggregator, MetricsGroup
 
 
 class TestMetricsGroup:

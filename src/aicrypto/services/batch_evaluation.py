@@ -5,18 +5,14 @@
 """
 
 from datetime import datetime as dt
-from typing import Optional
 from uuid import uuid4
 
-from sqlalchemy import and_, insert, update, select
 from sqlalchemy.orm import Session
 
-from aicrypto.infrastructure.logging import get_logger
 from aicrypto.infrastructure.database.models.evaluation import (
-    Prediction,
     PredictionEvaluation,
-    AnomalyEvaluation,
 )
+from aicrypto.infrastructure.logging import get_logger
 from aicrypto.services.evaluation_aggregator import EvaluationAggregator
 from aicrypto.services.prediction_manager import PredictionManager
 
@@ -30,7 +26,7 @@ class BatchEvaluationService:
     def evaluate_batch(
         db: Session,
         limit: int = 100,
-        as_of: Optional[dt] = None,
+        as_of: dt | None = None,
     ) -> dict:
         """
         批量评估已到期的预测
@@ -71,17 +67,15 @@ class BatchEvaluationService:
             stats["marked_expired"] = marked_count
             logger.info(f"Marked {marked_count} predictions as expired")
         except Exception as e:
-            logger.error(f"Failed to mark expired predictions: {str(e)}", exc_info=True)
+            logger.error(f"Failed to mark expired predictions: {e!s}", exc_info=True)
             return stats
 
         # 第 2 步：获取待评估预测
         try:
-            pending_predictions = PredictionManager.get_pending_evaluations(
-                db, limit=limit
-            )
+            pending_predictions = PredictionManager.get_pending_evaluations(db, limit=limit)
             logger.info(f"Got {len(pending_predictions)} pending predictions")
         except Exception as e:
-            logger.error(f"Failed to get pending predictions: {str(e)}", exc_info=True)
+            logger.error(f"Failed to get pending predictions: {e!s}", exc_info=True)
             return stats
 
         # 第 3 步：逐条评估
@@ -93,9 +87,7 @@ class BatchEvaluationService:
                 )
 
                 # 调用聚合器
-                eval_result = EvaluationAggregator.evaluate_prediction(
-                    db, prediction, as_of=as_of
-                )
+                eval_result = EvaluationAggregator.evaluate_prediction(db, prediction, as_of=as_of)
 
                 # 判定是否有效
                 if eval_result.is_valid:
@@ -126,7 +118,7 @@ class BatchEvaluationService:
                         created_at=dt.utcnow(),
                     )
                     db.add(evaluation_record)
-                    
+
                     # 更新为完成
                     PredictionManager.update_evaluation_status(
                         db, prediction.prediction_id, "COMPLETED"
@@ -171,7 +163,7 @@ class BatchEvaluationService:
                 stats["failed"] += 1
 
                 logger.error(
-                    f"Evaluation failed for {prediction.prediction_id}: {str(e)}",
+                    f"Evaluation failed for {prediction.prediction_id}: {e!s}",
                     exc_info=True,
                     extra={"prediction_id": prediction.prediction_id},
                 )
@@ -180,14 +172,14 @@ class BatchEvaluationService:
         try:
             db.commit()
         except Exception as e:
-            logger.error(f"Failed to commit batch evaluation: {str(e)}", exc_info=True)
+            logger.error(f"Failed to commit batch evaluation: {e!s}", exc_info=True)
             db.rollback()
             stats["failed"] += stats["evaluated"] + stats["skipped"]
             stats["evaluated"] = 0
             stats["skipped"] = 0
 
         logger.info(
-            f"Batch evaluation complete",
+            "Batch evaluation complete",
             extra={
                 "marked_expired": stats["marked_expired"],
                 "evaluated": stats["evaluated"],

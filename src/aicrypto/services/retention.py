@@ -133,7 +133,9 @@ def run_retention(
     # 3. 盘口快照直接按保留期删除
     books_deleted = len(
         db.execute(
-            text(f"DELETE FROM orderbook_snapshots WHERE captured_at < :cutoff{sym_sql} RETURNING 1"),
+            text(
+                f"DELETE FROM orderbook_snapshots WHERE captured_at < :cutoff{sym_sql} RETURNING 1"
+            ),
             {"cutoff": b_cutoff, **sym_params},
         ).all()
     )

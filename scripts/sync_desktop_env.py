@@ -4,7 +4,7 @@
 
 1. 以项目 ``.env.example`` 为**基底**（PRD 32.2 要求包含全部配置项）；
 2. 叠加桌面 ``.env`` 的值；
-3. 桌面 ``.env.local`` 单独写入项目 ``.env.local``——
+3. 桌面 ``.env.local`` 中**与最终 .env 值不同**的键写入项目 ``.env.local``（相同的键省略）——
    pydantic-settings 的 ``env_file=(".env", ".env.local")`` 顺序加载，
    后者优先级更高，因此 LLM 云端配置能覆盖 ``.env`` 里的 ``LLM_PROVIDER_DEFAULT``；
 4. 连接串端口改写为本项目 Docker 容器的实际端口（15432 / 16379），
@@ -82,12 +82,14 @@ def main() -> int:
         "# 由 /Users/lian/Desktop/env/.env.local 同步而来（PRD 32.1：优先级高于 .env）",
         "",
     ]
-    for key, value in desktop_local.items():
+    # 只保留与 .env 最终值不同的键，避免两份文件重复、后续改 .env 时被静默覆盖
+    overrides = {k: v for k, v in desktop_local.items() if merged.get(k) != v}
+    for key, value in overrides.items():
         local_lines.append(f"{key}={value}")
     (PROJECT / ".env.local").write_text("\n".join(local_lines) + "\n", encoding="utf-8")
 
     print(f".env       写入完成（{len(merged)} 个键）")
-    print(f".env.local 写入完成（{len(desktop_local)} 个键）")
+    print(f".env.local 写入完成（{len(overrides)} 个覆盖键，已与 .env 相同的键已省略）")
     return 0
 
 

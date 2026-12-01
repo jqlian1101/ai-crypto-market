@@ -67,7 +67,9 @@ class SampleSizeThreshold(NamedTuple):
 
 # 各类指标的样本量门槛
 MIN_SAMPLES = {
-    "ratio": SampleSizeThreshold(insufficient=30, low_confidence=60),  # 比率类（Accuracy、Coverage）
+    "ratio": SampleSizeThreshold(
+        insufficient=30, low_confidence=60
+    ),  # 比率类（Accuracy、Coverage）
     "direction_accuracy": SampleSizeThreshold(insufficient=50, low_confidence=100),  # 单组方向精度
     "brier_ece": SampleSizeThreshold(insufficient=100, low_confidence=200),  # Brier / ECE
     "economic": SampleSizeThreshold(insufficient=100, low_confidence=200),  # 经济性指标

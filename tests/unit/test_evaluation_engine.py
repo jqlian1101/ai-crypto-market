@@ -9,16 +9,17 @@
 - 价格误差指标
 """
 
-import pytest
 from decimal import Decimal
+
+import pytest
 
 from aicrypto.domain.evaluation.evaluation_spec import DirectionLabel, PredictionDirection
 from aicrypto.services.evaluation_engine import (
     assess_direction,
+    assess_interval_coverage,
     calculate_brier_score,
     calculate_mfe_mae,
     calculate_price_errors,
-    assess_interval_coverage,
 )
 
 
@@ -117,7 +118,11 @@ class TestBrierScore:
     def test_brier_perfect_prediction(self):
         """完全正确的预测 Brier = 0"""
         result = calculate_brier_score(
-            predicted_probabilities={"UP": Decimal("1.00"), "DOWN": Decimal("0.00"), "FLAT": Decimal("0.00")},
+            predicted_probabilities={
+                "UP": Decimal("1.00"),
+                "DOWN": Decimal("0.00"),
+                "FLAT": Decimal("0.00"),
+            },
             actual_label=DirectionLabel.UP,
         )
         assert result.is_valid is True
@@ -126,7 +131,11 @@ class TestBrierScore:
     def test_brier_worst_prediction(self):
         """完全错误的预测 Brier 应很高"""
         result = calculate_brier_score(
-            predicted_probabilities={"UP": Decimal("0.00"), "DOWN": Decimal("0.00"), "FLAT": Decimal("1.00")},
+            predicted_probabilities={
+                "UP": Decimal("0.00"),
+                "DOWN": Decimal("0.00"),
+                "FLAT": Decimal("1.00"),
+            },
             actual_label=DirectionLabel.UP,
         )
         # (0-1)^2 + (0-0)^2 + (1-0)^2 = 1 + 0 + 1 = 2.00
@@ -158,7 +167,11 @@ class TestBrierScore:
     def test_brier_invalid_sum(self):
         """概率总和不为 1 应标记为无效"""
         result = calculate_brier_score(
-            predicted_probabilities={"UP": Decimal("0.3"), "DOWN": Decimal("0.3"), "FLAT": Decimal("0.3")},
+            predicted_probabilities={
+                "UP": Decimal("0.3"),
+                "DOWN": Decimal("0.3"),
+                "FLAT": Decimal("0.3"),
+            },
             actual_label=DirectionLabel.UP,
         )
         assert result.is_valid is False

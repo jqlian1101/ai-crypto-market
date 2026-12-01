@@ -2,13 +2,11 @@
 通知管理系统的单元测试
 """
 
-import pytest
-from datetime import datetime as dt, timedelta
 from decimal import Decimal
-from uuid import uuid4
+
+import pytest
 
 from aicrypto.domain.evaluation.evaluation_spec import (
-    EvaluationSkipReason,
     SampleSizeStatus,
 )
 from aicrypto.services.notification_manager import (
@@ -59,7 +57,7 @@ class TestNotificationManagerLogic:
         """应正确计算准确率下降"""
         previous = Decimal("70.00")
         new = Decimal("64.00")
-        
+
         drop = previous - new
         assert float(drop) == pytest.approx(6.0, rel=0.01)
         assert drop > NotificationManager.ACCURACY_DROP_THRESHOLD_PCT
@@ -68,7 +66,7 @@ class TestNotificationManagerLogic:
         """样本不足时不应告警"""
         # 虽然下降幅度大，但样本只有 10 条
         trigger = None  # 应该返回 None
-        
+
         assert trigger is None or trigger.severity == "INFO"
 
     def test_sample_size_status_mapping(self):
@@ -76,11 +74,11 @@ class TestNotificationManagerLogic:
         # INSUFFICIENT
         status_1 = SampleSizeStatus.INSUFFICIENT
         assert status_1.value == "INSUFFICIENT"
-        
+
         # LOW_CONFIDENCE
         status_2 = SampleSizeStatus.LOW_CONFIDENCE
         assert status_2.value == "LOW_CONFIDENCE"
-        
+
         # SUFFICIENT
         status_3 = SampleSizeStatus.SUFFICIENT
         assert status_3.value == "SUFFICIENT"

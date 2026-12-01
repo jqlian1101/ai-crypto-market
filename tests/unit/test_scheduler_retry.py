@@ -270,4 +270,3 @@ class TestOriginalJobRunMarkedFailed:
 
         # 两个 ID 应不同
         assert original_id != retry_id
-

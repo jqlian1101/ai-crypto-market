@@ -18,6 +18,10 @@
 > 并新增 **45 项**测试（模型调用层 23 + 报告转换层 20 + 端到端 2）。
 > 后端测试 **1113 passed / 1 skipped**，
 > 反向验证 **47/47 通过**。
+> **2026-12-01 决策与核对**：
+> - **LLM 成本仅记录，暂不设硬上限**（用户决定）：`LLM_DAILY_TOKEN_BUDGET` / `LLM_DAILY_COST_BUDGET_USD` 保持「只声明、不拦截」，待项目运行一段时间、有真实成本数据后再决定是否启用；
+> - 代码核实更新：P7 评估三表（`signals` / `predictions` / `prediction_evaluations`，外加 `anomaly_evaluations`）已有模型与迁移 `0013`–`0015`；`retention` 清理已注册为调度任务（`scheduler_daemon.register_retention`）；`/jobs`、`/anomalies`、`/predictions`、`/agents`、`/opportunities`、评估子页已脱离占位。
+>
 > **2026-11-28 核对更新**：P5 调度层主体（三表、补跑、分布式锁、异动定时化、日报 DEEP）已落地；
 > P6 去重 / 冷却已接入真实链路（`anomaly_runner` → `notification_dispatch` → `mark_delivered`）；
 > `NOTIFY_DEDUP_TTL_SECONDS` / `NOTIFY_COOLDOWN_*` 已接线；`SCHEDULER_LOCK_MODE` 白名单已清理。
@@ -83,6 +87,7 @@
       快照的 `detected` 改用领域层 `price_oi_divergence()` 真实计算，
       `long_short_skew()` 不再恒传 `None`。
       价格与 OI 同源（期货侧）同窗口（1h），按根数取 K 线避免边界丢数
+- [x] 数据保留与清理已接入调度（`scheduler_daemon.register_retention` → `services/retention.py`，集成测试 `tests/integration/test_retention.py`）
 - [ ] **futures WS 实盘验证**（L-08）：本机 `fstream.binance.com` 连得上但收不到消息，
       `markPrice` 流与 futures `aggTrade` 落库路径未跑通；需换网络环境补验
 - [ ] 第二数据源交叉校验：OI / Funding / 盘口目前只有 Binance 单源（PRD 28.2 第 8 项）
@@ -431,31 +436,42 @@
 - [ ] 重叠预测窗口去重（重叠 > 50%）
 
 **追踪与生命周期**
-- [ ] 建立 `signals`、`predictions` 表与迁移（PRD 第 30.5 节）（2026-11-28 核对：代码与迁移中均不存在）
+- [x] 建立 `signals`、`predictions` 表与迁移（PRD 第 30.5 节）
+      ——模型 `infrastructure/database/models/evaluation.py`，迁移 `0013_evaluation_tables`；
+      `services/signal_manager.py` / `services/prediction_manager.py` 为写入方
 - [ ] 分析报告登记 `prediction_ids`
-- [ ] 到期自动判定对错
+      ——`PredictionManager.register_prediction` 已实现，但**生产链路无调用方**（2026-12-01 grep 确认），需接入分析报告流程
+- [x] 到期自动判定对错——`services/batch_evaluation.py` + 调度任务 `register_evaluation_batch`
 - [ ] 全量 Shadow Tracking，避免只评估成交信号（PRD 17）
 
 **评估**
-- [ ] 方向准确率、区间命中率、MFE/MAE 实现端到端流程
+- [x] 方向准确率、区间命中率、MFE/MAE 实现端到端流程
+      ——`services/evaluation_aggregator.py`、`domain/evaluation/evaluation_spec.py`，
+      迁移 `0014_prediction_evaluations`；前端 `/evaluation/{accuracy,brier,rules,heatmap}`
 - [ ] 内容质量检查（PRD 5.2.1）
 - [ ] 按 Agent、模型、Prompt、市场状态维度分组
+      ——（部分已由 `evaluation_aggregator` 的 Agent × 模型 × 资产分组覆盖，Prompt 维度待补）
 - [ ] 回测与实盘特征一致性：单一实现源 + `feature_version` 逐值测试（PRD 第 38 章，Phase 5）
 
 ## P8：前端 Dashboard（Phase 3、6）
 
 **已有**：首页、分析详情页、分享页 `/s/[id]`
 
-**占位页待实现（约 16 个）**
-- [ ] `/jobs` 任务运行历史（优先）
-- [ ] `/system` 系统健康（优先）
-- [ ] `/anomalies` 与 `/anomalies/[id]` 异动列表与详情
-- [ ] `/notifications` 与 `/notifications/prefs` 通知记录与偏好
-- [ ] `/markets/[symbol]` 市场详情，K 线与指标叠加
-- [ ] `/predictions` 与 `/predictions/[id]` 预测列表与详情
-- [ ] `/performance` 评估面板
-- [ ] `/agents` Agent 表现
-- [ ] `/opportunities` 机会列表
+**已脱离占位（2026-12-01 代码核实）**
+- [x] `/jobs` 任务运行历史（`api/routers/v1/jobs.py`）
+- [x] `/anomalies` 与 `/anomalies/[id]` 异动列表与详情（`api/routers/v1/anomalies.py`）
+- [x] `/notifications`（通知记录，`api/routers/v1/deliveries.py`）
+- [x] `/predictions` 与 `/predictions/[id]`（`api/routers/v1/predictions.py`）
+- [x] `/agents` 与 `/agents/[name]`（`api/routers/v1/agents.py`）
+- [x] `/opportunities` 机会列表（`api/routers/v1/opportunities.py`）
+- [x] `/evaluation` 及 accuracy / brier / rules / heatmap 子页（`api/routers/v1/evaluation.py`）
+- [x] `/analysis/[analysisId]`、`/s/[id]` 分享页
+
+**仍为占位页（PlaceholderPage，2026-12-01 核实）**
+- [ ] `/system` 系统健康（调用 `/api/v1/system/events`，前端仍是占位）
+- [ ] `/performance` 评估面板（与 `/evaluation` 功能重叠，待决定是否合并）
+- [ ] `/notifications/prefs` 推送偏好（后端 `/api/v1/notifications/preferences` 已存在）
+- [ ] `/markets/[symbol]` 市场详情，K 线与指标叠加（后端 `/api/v1/market/candles` 已存在）
 - [ ] `/research`、`/experiments`、`/experiments/[id]`（P1）
 - [ ] `/paper`（Phase 7–8，暂缓）
 
@@ -477,7 +493,7 @@
 - [ ] 密钥轮换流程（PRD 34.9）
 - [ ] 工具权限矩阵与 Tool Gateway（PRD 10.5、34.8）
 - [ ] 备份策略与保留策略（PRD 27.3、37.7）
-      —— 保留策略的**执行部分**见 L-03 / L-04（2026-11-28 核对：`RETENTION_ENABLED` 与 `MARKET_TRADE_RETENTION_DAYS` 仍无消费方）
+      —— 保留策略的**执行部分**见 L-03 / L-04（2026-12-01 核实：已由 `services/retention.py` 执行并注册为调度任务）
 - [ ] 核对 `.env` 不入库（`.gitignore`）
 - [ ] 指标埋点覆盖业务侧调用（PRD 37.2）
 - [ ] 日志脱敏校验（`common/redaction.py`）
@@ -487,7 +503,8 @@
 
 - [ ] 核对 PRD 第 30.9 节完整表清单，补齐缺失表
 - [x] 调度表 `scheduled_jobs`、`job_runs`、`job_locks` 已建（`0008_scheduler_tables`）
-- [ ] 待建表：`signals`、`predictions`、`anomaly_evaluations`、`notification_templates`、`notification_channel_state`
+- [x] 评估相关表已建：`signals`、`predictions`、`anomaly_evaluations`、`prediction_evaluations`（迁移 `0013`–`0015`）
+- [ ] 待建表：`notification_templates`、`notification_channel_state`
       （`model_pricing` 已于 `0006_model_pricing` 建立）
 - [ ] 核对已有表与 PRD 第 30 章字段、索引、CHECK 约束一致
 
@@ -507,7 +524,15 @@
 - [ ] 三账户隔离与执行评估（Phase 8）
 - [ ] 经济性轨道与完整回测（Phase 6A，P1）
 - [ ] 企业微信渠道（P1，暂不做）：自建应用与微信插件（PRD 22.5、28.2 第 3 项）、群机器人 Webhook、企微一次性公网回调入口（PRD 34.6）
-- [ ] LLM 成本优化（暂不做，仅保留成本分析）：强制执行 `LLM_DAILY_TOKEN_BUDGET` 与 `LLM_DAILY_COST_BUDGET_USD` 硬上限、超限降级顺序（停 DEEP → STANDARD 降 LIGHT → 关闭非关键 Agent → 仅确定性结论，PRD 24.2）、模型档位成本调优
+- [ ] LLM 成本优化（暂不做，仅保留成本分析）
+      ——**2026-12-01 决定：继续保持「只记录、不设限」**。
+      用户决定待项目运行一段时间、积累真实成本数据后再决定是否启用硬上限，
+      因此强制执行 `LLM_DAILY_TOKEN_BUDGET` 与 `LLM_DAILY_COST_BUDGET_USD`、
+      超限降级顺序（停 DEEP → STANDARD 降 LIGHT → 关闭非关键 Agent → 仅确定性结论，PRD 24.2）、
+      模型档位成本调优**均不在当前范围**。
+      两个预算配置项继续留在 `dependency_audit.DEFAULT_WHITELIST`，
+      原因需写明「待真实成本数据后再决定」，而不是掉出白名单导致 CI 报「声明未消费」。
+      观测手段已就绪：`scripts/report_llm_costs.py` 可持续给出真实成本基线。
 - [ ] 现货信号接入（PRD 18）
 - [ ] 相似行情检索、研究实验工作台（P1）
 

@@ -1,4 +1,4 @@
-﻿"""调度核心函数的单元测试。
+"""调度核心函数的单元测试。
 
 由于 shell 目前不可用，这些测试暂无法在 CI 中执行。
 本地验证需运行：
@@ -202,4 +202,3 @@ class TestCronFieldMatching:
         assert _matches_field(5, "5,10,15", 0, 59)
         assert _matches_field(10, "5,10,15", 0, 59)
         assert not _matches_field(7, "5,10,15", 0, 59)
-

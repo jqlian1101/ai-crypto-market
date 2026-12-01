@@ -12,14 +12,12 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Optional
 
 from aicrypto.domain.evaluation.evaluation_spec import (
     DIRECTION_THRESHOLD_PCT,
     DirectionLabel,
     PredictionDirection,
 )
-
 
 # ============================================================================
 # 方向评估（PRD 33.3）
@@ -77,11 +75,16 @@ def assess_direction(
 
     # 判定是否正确
     is_correct = False
-    if predicted_direction == PredictionDirection.LONG and actual_label == DirectionLabel.UP:
-        is_correct = True
-    elif predicted_direction == PredictionDirection.SHORT and actual_label == DirectionLabel.DOWN:
-        is_correct = True
-    elif predicted_direction == PredictionDirection.NEUTRAL and actual_label == DirectionLabel.FLAT:
+    if (
+        (predicted_direction == PredictionDirection.LONG and actual_label == DirectionLabel.UP)
+        or (
+            predicted_direction == PredictionDirection.SHORT and actual_label == DirectionLabel.DOWN
+        )
+        or (
+            predicted_direction == PredictionDirection.NEUTRAL
+            and actual_label == DirectionLabel.FLAT
+        )
+    ):
         is_correct = True
 
     return DirectionAssessment(
@@ -138,7 +141,7 @@ def calculate_brier_score(
         return BrierScoreResult(score=Decimal(0), is_valid=False, sample_count=0)
 
     # 验证概率总和为 1
-    prob_sum = sum(predicted_probabilities.values())
+    prob_sum: Decimal = sum(predicted_probabilities.values(), Decimal(0))
     if abs(prob_sum - 1) > Decimal("0.01"):  # 允许 1% 误差
         return BrierScoreResult(score=Decimal(0), is_valid=False, sample_count=0)
 
@@ -150,9 +153,9 @@ def calculate_brier_score(
     }
 
     # 计算 Brier Score：Σ_k (p_k - y_k)²
-    brier = sum(
-        (predicted_probabilities[k] - actual_vector[k]) ** 2
-        for k in required_keys
+    brier: Decimal = sum(
+        ((predicted_probabilities[k] - actual_vector[k]) ** 2 for k in required_keys),
+        Decimal(0),
     )
 
     return BrierScoreResult(score=brier, is_valid=True, sample_count=1)
@@ -284,9 +287,9 @@ def calculate_mfe_mae(
 class PriceErrorMetrics:
     """价格误差指标"""
 
-    mae: Optional[Decimal] = None  # 平均绝对误差
-    rmse: Optional[Decimal] = None  # 均方根误差
-    mape: Optional[Decimal] = None  # 平均绝对百分比误差
+    mae: Decimal | None = None  # 平均绝对误差
+    rmse: Decimal | None = None  # 均方根误差
+    mape: Decimal | None = None  # 平均绝对百分比误差
 
 
 def calculate_price_errors(

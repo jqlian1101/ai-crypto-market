@@ -7,10 +7,6 @@
 - 外键关系
 """
 
-import pytest
-from datetime import datetime, timedelta
-from decimal import Decimal
-
 from sqlalchemy import inspect
 
 from aicrypto.infrastructure.database.models.evaluation import (

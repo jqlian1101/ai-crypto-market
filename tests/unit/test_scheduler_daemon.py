@@ -117,9 +117,7 @@ class TestAPSchedulerDaemon:
                 job_def.cron_expr = "0 12 * * *"  # 每日午夜 UTC
                 job_def.interval_seconds = None
 
-                mock_db.execute.return_value.scalars.return_value.all.return_value = [
-                    job_def
-                ]
+                mock_db.execute.return_value.scalars.return_value.all.return_value = [job_def]
 
                 daemon = APSchedulerDaemon(settings=mock_settings)
                 daemon.load_and_register_jobs()
@@ -146,9 +144,7 @@ class TestAPSchedulerDaemon:
                 job_def.cron_expr = None
                 job_def.interval_seconds = 60
 
-                mock_db.execute.return_value.scalars.return_value.all.return_value = [
-                    job_def
-                ]
+                mock_db.execute.return_value.scalars.return_value.all.return_value = [job_def]
 
                 daemon = APSchedulerDaemon(settings=mock_settings)
                 daemon.load_and_register_jobs()
@@ -172,9 +168,7 @@ class TestAPSchedulerDaemon:
                 job_def.job_id = "unknown_job"
                 job_def.job_type = "UNKNOWN"
 
-                mock_db.execute.return_value.scalars.return_value.all.return_value = [
-                    job_def
-                ]
+                mock_db.execute.return_value.scalars.return_value.all.return_value = [job_def]
 
                 daemon = APSchedulerDaemon(settings=mock_settings)
                 daemon.load_and_register_jobs()
@@ -198,9 +192,7 @@ class TestAPSchedulerDaemon:
                 job_def.job_type = "CRON"
                 job_def.cron_expr = "0 12 * * *"
 
-                mock_db.execute.return_value.scalars.return_value.all.return_value = [
-                    job_def
-                ]
+                mock_db.execute.return_value.scalars.return_value.all.return_value = [job_def]
 
                 daemon = APSchedulerDaemon(settings=mock_settings)
                 daemon.load_and_register_jobs()
@@ -231,9 +223,7 @@ class TestAPSchedulerDaemon:
                 job_def.job_type = "CRON"
                 job_def.cron_expr = "* * * * * * *"  # 6 字段（无效）
 
-                mock_db.execute.return_value.scalars.return_value.all.return_value = [
-                    job_def
-                ]
+                mock_db.execute.return_value.scalars.return_value.all.return_value = [job_def]
 
                 daemon = APSchedulerDaemon(settings=mock_settings)
                 # 应不抛异常，只记日志

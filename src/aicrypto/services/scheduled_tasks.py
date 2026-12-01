@@ -5,13 +5,11 @@
 这些函数在调度器上下文中运行，处理周期性的评估和通知。
 """
 
-from datetime import datetime as dt, timedelta
-import logging
+from typing import Any
 
 from aicrypto.infrastructure.database.session import session_scope
-from aicrypto.services.batch_evaluation import BatchEvaluationService
-from aicrypto.services.notification_manager import NotificationManager
 from aicrypto.infrastructure.logging import get_logger
+from aicrypto.services.batch_evaluation import BatchEvaluationService
 
 logger = get_logger(__name__)
 
@@ -41,7 +39,7 @@ class ScheduledEvaluationTasks:
 
         except Exception as e:
             logger.error(
-                f"Batch evaluation task failed: {str(e)}",
+                f"Batch evaluation task failed: {e!s}",
                 exc_info=True,
             )
             return {"status": "FAILED", "error": str(e)}
@@ -72,7 +70,7 @@ class ScheduledEvaluationTasks:
 
         except Exception as e:
             logger.error(
-                f"Metrics aggregation task failed: {str(e)}",
+                f"Metrics aggregation task failed: {e!s}",
                 exc_info=True,
             )
             return {"status": "FAILED", "error": str(e)}
@@ -105,7 +103,7 @@ class ScheduledNotificationTasks:
 
         except Exception as e:
             logger.error(
-                f"Notification send task failed: {str(e)}",
+                f"Notification send task failed: {e!s}",
                 exc_info=True,
             )
             return {"status": "FAILED", "error": str(e)}
@@ -132,7 +130,7 @@ class ScheduledNotificationTasks:
 
         except Exception as e:
             logger.error(
-                f"Notification cleanup task failed: {str(e)}",
+                f"Notification cleanup task failed: {e!s}",
                 exc_info=True,
             )
             return {"status": "FAILED", "error": str(e)}
@@ -182,7 +180,7 @@ SCHEDULED_TASKS = [
 ]
 
 
-def register_tasks_with_scheduler(scheduler):
+def register_tasks_with_scheduler(scheduler: Any) -> None:
     """
     将任务注册到调度器
 
@@ -203,6 +201,6 @@ def register_tasks_with_scheduler(scheduler):
             scheduler.add_job(**task_config)
         except Exception as e:
             logger.error(
-                f"Failed to register task {task_config['name']}: {str(e)}",
+                f"Failed to register task {task_config['name']}: {e!s}",
                 exc_info=True,
             )

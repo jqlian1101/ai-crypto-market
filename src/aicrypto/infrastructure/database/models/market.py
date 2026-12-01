@@ -261,7 +261,6 @@ __all__ = [
     "DATA_QUALITY_STATES",
     "DETECTED_BY",
     "MARKET_TYPES",
-    "MarketTradeMinuteFeature",
     "SEVERITIES",
     "SOURCES",
     "TIMEFRAMES",
@@ -271,6 +270,7 @@ __all__ = [
     "MarketDataQualityEvent",
     "MarketDataSyncRun",
     "MarketTrade",
+    "MarketTradeMinuteFeature",
     "OpenInterestHistory",
     "OrderbookSnapshot",
 ]

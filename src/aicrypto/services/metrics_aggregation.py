@@ -9,14 +9,12 @@
 """
 
 from dataclasses import dataclass
-from datetime import datetime as dt, timedelta
+from datetime import datetime as dt
 from decimal import Decimal
-from typing import Optional
 
 from aicrypto.domain.evaluation.evaluation_spec import (
     SampleSizeStatus,
     assess_sample_size,
-    MIN_SAMPLES,
 )
 from aicrypto.infrastructure.logging import get_logger
 
@@ -33,11 +31,11 @@ class MetricsGroup:
     """按维度聚合的指标组"""
 
     # 分组维度
-    agent_id: Optional[str] = None
-    model_name: Optional[str] = None
-    symbol: Optional[str] = None
-    window_start: Optional[dt] = None
-    window_end: Optional[dt] = None
+    agent_id: str | None = None
+    model_name: str | None = None
+    symbol: str | None = None
+    window_start: dt | None = None
+    window_end: dt | None = None
 
     # 样本统计
     total_predictions: int = 0
@@ -46,23 +44,23 @@ class MetricsGroup:
     failed_predictions: int = 0
 
     # 方向指标
-    direction_accuracy: Optional[Decimal] = None
-    direction_coverage: Optional[Decimal] = None
+    direction_accuracy: Decimal | None = None
+    direction_coverage: Decimal | None = None
     direction_sample_size: int = 0
 
     # Brier 指标
-    brier_score: Optional[Decimal] = None
-    brier_coverage: Optional[Decimal] = None
+    brier_score: Decimal | None = None
+    brier_coverage: Decimal | None = None
     brier_sample_size: int = 0
 
     # 区间覆盖率
-    interval_hit_rate: Optional[Decimal] = None
-    interval_avg_width_pct: Optional[Decimal] = None
+    interval_hit_rate: Decimal | None = None
+    interval_avg_width_pct: Decimal | None = None
     interval_sample_size: int = 0
 
     # MFE/MAE
-    avg_mfe_pct: Optional[Decimal] = None
-    avg_mae_pct: Optional[Decimal] = None
+    avg_mfe_pct: Decimal | None = None
+    avg_mae_pct: Decimal | None = None
     path_sample_size: int = 0
 
     # 总体评价
@@ -124,7 +122,7 @@ class MetricsAggregator:
     def aggregate_direction_metrics(
         total: int,
         correct: int,
-    ) -> tuple[Optional[Decimal], Optional[Decimal]]:
+    ) -> tuple[Decimal | None, Decimal | None]:
         """
         计算方向准确率与覆盖率
 
@@ -148,7 +146,7 @@ class MetricsAggregator:
     @staticmethod
     def aggregate_brier_score(
         brier_values: list[Decimal],
-    ) -> Optional[Decimal]:
+    ) -> Decimal | None:
         """
         计算平均 Brier Score
 
@@ -172,7 +170,7 @@ class MetricsAggregator:
         hit_count: int,
         total_count: int,
         width_pct_values: list[Decimal],
-    ) -> tuple[Optional[Decimal], Optional[Decimal]]:
+    ) -> tuple[Decimal | None, Decimal | None]:
         """
         计算区间覆盖率与平均宽度
 
@@ -204,7 +202,7 @@ class MetricsAggregator:
     def aggregate_path_metrics(
         mfe_values: list[Decimal],
         mae_values: list[Decimal],
-    ) -> tuple[Optional[Decimal], Optional[Decimal]]:
+    ) -> tuple[Decimal | None, Decimal | None]:
         """
         计算平均 MFE/MAE
 
@@ -257,8 +255,12 @@ class MetricsAggregator:
             },
             # 方向指标
             "direction": {
-                "accuracy_pct": float(group.direction_accuracy) if group.direction_accuracy else None,
-                "coverage_pct": float(group.direction_coverage) if group.direction_coverage else None,
+                "accuracy_pct": float(group.direction_accuracy)
+                if group.direction_accuracy
+                else None,
+                "coverage_pct": float(group.direction_coverage)
+                if group.direction_coverage
+                else None,
                 "sample_size": group.direction_sample_size,
                 "status": group.direction_status.value,
                 "can_rank": group.should_rank("direction"),
@@ -274,7 +276,9 @@ class MetricsAggregator:
             # 区间覆盖率
             "interval": {
                 "hit_rate_pct": float(group.interval_hit_rate) if group.interval_hit_rate else None,
-                "avg_width_pct": float(group.interval_avg_width_pct) if group.interval_avg_width_pct else None,
+                "avg_width_pct": float(group.interval_avg_width_pct)
+                if group.interval_avg_width_pct
+                else None,
                 "sample_size": group.interval_sample_size,
                 "status": group.interval_status.value,
                 "can_rank": group.should_rank("interval"),

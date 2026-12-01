@@ -232,9 +232,7 @@ def record_missed_windows(
     for scheduled_at in missed_windows:
         # 检查幂等键是否已存在（避免重复插入）
         idem_key = make_idempotency_key(job_id, scheduled_at)
-        existing = db.scalar(
-            select(JobRun).where(JobRun.idempotency_key == idem_key).limit(1)
-        )
+        existing = db.scalar(select(JobRun).where(JobRun.idempotency_key == idem_key).limit(1))
 
         if existing:
             logger.debug("missed_window_already_recorded", idempotency_key=idem_key)

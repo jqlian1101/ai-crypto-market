@@ -294,9 +294,7 @@ class RedisLock(DistributedLockBackend):
 
         try:
             # SET NX EX 原子操作
-            result = self.redis.set(
-                lock_key, lock_value, nx=True, ex=lock_ttl_seconds
-            )
+            result = self.redis.set(lock_key, lock_value, nx=True, ex=lock_ttl_seconds)
 
             if result:
                 acquired_at = now()
@@ -310,8 +308,7 @@ class RedisLock(DistributedLockBackend):
                 )
 
                 logger.info(
-                    f"已获得 Redis 锁: job_id={job_id} owner_id={owner_id} "
-                    f"ttl={lock_ttl_seconds}s"
+                    f"已获得 Redis 锁: job_id={job_id} owner_id={owner_id} ttl={lock_ttl_seconds}s"
                 )
                 return token
             else:
@@ -343,9 +340,7 @@ class RedisLock(DistributedLockBackend):
                 else str(current_value)
             )
             if not value_text.startswith(token.owner_id):
-                logger.warning(
-                    f"无法释放锁（所有权不匹配）: {lock_key} owner={token.owner_id}"
-                )
+                logger.warning(f"无法释放锁（所有权不匹配）: {lock_key} owner={token.owner_id}")
                 return False
 
             # 删除
@@ -369,9 +364,7 @@ class RedisLock(DistributedLockBackend):
             lock_key = token.lock_id
             # 简化实现：直接延长（生产环境应验证所有权）
             self.redis.expire(lock_key, additional_seconds)
-            logger.debug(
-                f"已延长 Redis 锁: {lock_key} additional_ttl={additional_seconds}s"
-            )
+            logger.debug(f"已延长 Redis 锁: {lock_key} additional_ttl={additional_seconds}s")
             return True
         except Exception as exc:
             logger.error(f"延长 Redis 锁异常: {exc}", exc_info=True)

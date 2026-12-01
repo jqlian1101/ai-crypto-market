@@ -74,9 +74,11 @@ def list_opportunities(
         query = query.where(AnalysisReportRecord.market_type == market_type.strip().upper())
 
     # 只取最近的一批报告，避免历史报告无限膨胀列表
-    reports = db.execute(
-        query.order_by(AnalysisReportRecord.published_at.desc()).limit(50)
-    ).scalars().all()
+    reports = (
+        db.execute(query.order_by(AnalysisReportRecord.published_at.desc()).limit(50))
+        .scalars()
+        .all()
+    )
 
     items: list[dict[str, Any]] = []
     for record in reports:

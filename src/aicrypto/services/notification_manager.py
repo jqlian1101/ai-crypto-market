@@ -9,12 +9,12 @@
 """
 
 from dataclasses import dataclass
-from datetime import datetime as dt, timedelta
+from datetime import datetime as dt
+from datetime import timedelta
 from decimal import Decimal
-from typing import Optional
 from uuid import uuid4
 
-from sqlalchemy import and_, select, insert
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from aicrypto.domain.evaluation.evaluation_spec import (
@@ -31,6 +31,7 @@ logger = get_logger(__name__)
 # ============================================================================
 # 告警触发条件
 # ============================================================================
+
 
 @dataclass
 class AlertTrigger:
@@ -68,8 +69,8 @@ class NotificationManager:
     def check_evaluation_failure(
         db: Session,
         prediction: Prediction,
-        skip_reason: Optional[str] = None,
-    ) -> Optional[AlertTrigger]:
+        skip_reason: str | None = None,
+    ) -> AlertTrigger | None:
         """
         检查评估失效是否需要告警
 
@@ -120,9 +121,9 @@ class NotificationManager:
         agent_id: str,
         model_name: str,
         new_accuracy_pct: Decimal,
-        previous_accuracy_pct: Optional[Decimal] = None,
+        previous_accuracy_pct: Decimal | None = None,
         sample_count: int = 0,
-    ) -> Optional[AlertTrigger]:
+    ) -> AlertTrigger | None:
         """
         检查准确率下降是否需要告警
 
@@ -172,7 +173,7 @@ class NotificationManager:
         metric_type: str,
         sample_size: int,
         status: SampleSizeStatus,
-    ) -> Optional[AlertTrigger]:
+    ) -> AlertTrigger | None:
         """
         检查样本量不足是否需要告警
 
@@ -256,7 +257,7 @@ class NotificationManager:
         db: Session,
         trigger: AlertTrigger,
         channel: str = "feishu",
-        fingerprint: Optional[str] = None,
+        fingerprint: str | None = None,
     ) -> NotificationEvent:
         """
         根据触发条件创建通知事件
@@ -325,7 +326,7 @@ class NotificationManager:
     def send_to_feishu(
         db: Session,
         event: NotificationEvent,
-        webhook_url: Optional[str] = None,
+        webhook_url: str | None = None,
     ) -> bool:
         """
         发送通知到飞书

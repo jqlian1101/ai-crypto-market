@@ -11,27 +11,24 @@
 from dataclasses import dataclass, field
 from datetime import datetime as dt
 from decimal import Decimal
-from typing import Optional
 
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from aicrypto.infrastructure.logging import get_logger
 from aicrypto.domain.evaluation.evaluation_spec import (
     DirectionLabel,
     EvaluationSkipReason,
     PredictionDirection,
-    SampleSizeStatus,
-    assess_sample_size,
 )
 from aicrypto.infrastructure.database.models.evaluation import Prediction
 from aicrypto.infrastructure.database.models.market import MarketCandle
+from aicrypto.infrastructure.logging import get_logger
 from aicrypto.services.evaluation_engine import (
     assess_direction,
+    assess_interval_coverage,
     calculate_brier_score,
     calculate_mfe_mae,
     calculate_price_errors,
-    assess_interval_coverage,
 )
 
 logger = get_logger(__name__)
@@ -56,7 +53,7 @@ class DirectionMetrics:
 class BrierMetrics:
     """Brier Score 指标"""
 
-    score: Optional[Decimal] = None
+    score: Decimal | None = None
     is_valid: bool = False
     sample_count: int = 1
 
@@ -65,17 +62,17 @@ class BrierMetrics:
 class IntervalMetrics:
     """区间覆盖率指标"""
 
-    is_hit: Optional[bool] = None
+    is_hit: bool | None = None
     is_valid: bool = False
-    interval_width_pct: Optional[Decimal] = None
+    interval_width_pct: Decimal | None = None
 
 
 @dataclass
 class PathMetrics:
     """路径指标（MFE/MAE）"""
 
-    mfe_pct: Optional[Decimal] = None
-    mae_pct: Optional[Decimal] = None
+    mfe_pct: Decimal | None = None
+    mae_pct: Decimal | None = None
     is_valid: bool = False
 
 
@@ -83,9 +80,9 @@ class PathMetrics:
 class PriceErrorMetrics:
     """价格误差指标"""
 
-    mae: Optional[Decimal] = None
-    rmse: Optional[Decimal] = None
-    mape: Optional[Decimal] = None
+    mae: Decimal | None = None
+    rmse: Decimal | None = None
+    mape: Decimal | None = None
     is_valid: bool = False
 
 
@@ -104,12 +101,14 @@ class PredictionEvaluation:
     """ 评估时刻 """
 
     # 方向评估
-    direction: DirectionMetrics = field(default_factory=lambda: DirectionMetrics(
-        actual_label=DirectionLabel.FLAT,
-        predicted_direction=PredictionDirection.NEUTRAL,
-        is_correct=False,
-        return_pct=Decimal("0"),
-    ))
+    direction: DirectionMetrics = field(
+        default_factory=lambda: DirectionMetrics(
+            actual_label=DirectionLabel.FLAT,
+            predicted_direction=PredictionDirection.NEUTRAL,
+            is_correct=False,
+            return_pct=Decimal("0"),
+        )
+    )
 
     # Brier Score
     brier: BrierMetrics = field(default_factory=BrierMetrics)
@@ -124,13 +123,13 @@ class PredictionEvaluation:
     price_error: PriceErrorMetrics = field(default_factory=PriceErrorMetrics)
 
     # 失效判定
-    skip_reason: Optional[str] = None
+    skip_reason: str | None = None
     """ 若评估被跳过，记录原因（如 SKIPPED_NO_BASE） """
 
     is_valid: bool = True
     """ 是否有效（若为 false，其他指标应忽略） """
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """自动判定总体有效性"""
         if self.skip_reason:
             self.is_valid = False
@@ -148,7 +147,7 @@ class EvaluationAggregator:
     def evaluate_prediction(
         db: Session,
         prediction: Prediction,
-        as_of: Optional[dt] = None,
+        as_of: dt | None = None,
     ) -> PredictionEvaluation:
         """
         评估单条预测
@@ -236,7 +235,11 @@ class EvaluationAggregator:
             )
 
             # 4b. Brier Score（若有概率）
-            if prediction.probability_up and prediction.probability_down and prediction.probability_flat:
+            if (
+                prediction.probability_up
+                and prediction.probability_down
+                and prediction.probability_flat
+            ):
                 brier_result = calculate_brier_score(
                     predicted_probabilities={
                         "UP": prediction.probability_up,
@@ -300,7 +303,7 @@ class EvaluationAggregator:
 
         except Exception as e:
             logger.error(
-                f"Evaluation failed for {prediction.prediction_id}: {str(e)}",
+                f"Evaluation failed for {prediction.prediction_id}: {e!s}",
                 exc_info=True,
                 extra={"prediction_id": prediction.prediction_id},
             )
@@ -315,7 +318,7 @@ class EvaluationAggregator:
         symbol: str,
         market_type: str,
         window_end: dt,
-    ) -> Optional[MarketCandle]:
+    ) -> MarketCandle | None:
         """
         获取预测窗口结束时刻的收盘价
 

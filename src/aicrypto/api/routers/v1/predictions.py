@@ -5,18 +5,18 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select, and_, desc
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from aicrypto.api.auth import require_auth
 from aicrypto.api.dependencies import RequestContext, get_request_context
 from aicrypto.common.clock import now
 from aicrypto.common.responses import SuccessResponse, success_payload
-from aicrypto.infrastructure.database.session import get_db
 from aicrypto.infrastructure.database.models.evaluation import (
     Prediction,
     PredictionEvaluation,
 )
+from aicrypto.infrastructure.database.session import get_db
 
 router = APIRouter(prefix="/predictions", dependencies=[Depends(require_auth)])
 
@@ -32,31 +32,35 @@ def list_predictions(
 ) -> dict[str, Any]:
     """
     获取预测列表。
-    
+
     支持按资产、市场类型筛选。
     """
     stmt = select(Prediction).order_by(desc(Prediction.published_at))
-    
+
     if symbol:
         stmt = stmt.where(Prediction.symbol == symbol)
     if market_type:
         stmt = stmt.where(Prediction.market_type == market_type)
-    
+
     # 总数
     count_stmt = select(Prediction)
     if symbol:
         count_stmt = count_stmt.where(Prediction.symbol == symbol)
     if market_type:
         count_stmt = count_stmt.where(Prediction.market_type == market_type)
-    total = db.query(Prediction).filter(
-        *([Prediction.symbol == symbol] if symbol else []),
-        *([Prediction.market_type == market_type] if market_type else []),
-    ).count()
-    
+    total = (
+        db.query(Prediction)
+        .filter(
+            *([Prediction.symbol == symbol] if symbol else []),
+            *([Prediction.market_type == market_type] if market_type else []),
+        )
+        .count()
+    )
+
     # 分页
     stmt = stmt.offset(offset).limit(limit)
     predictions = db.execute(stmt).scalars().all()
-    
+
     # 转换为字典
     items = []
     for pred in predictions:
@@ -71,12 +75,16 @@ def list_predictions(
             "is_expired": pred.is_expired,
             "evaluation_status": pred.evaluation_status,
             "price_target": float(pred.price_target) if pred.price_target else None,
-            "price_interval_lower": float(pred.price_interval_lower) if pred.price_interval_lower else None,
-            "price_interval_upper": float(pred.price_interval_upper) if pred.price_interval_upper else None,
+            "price_interval_lower": float(pred.price_interval_lower)
+            if pred.price_interval_lower
+            else None,
+            "price_interval_upper": float(pred.price_interval_upper)
+            if pred.price_interval_upper
+            else None,
             "reference_price": float(pred.reference_price) if pred.reference_price else None,
         }
         items.append(item)
-    
+
     return success_payload(
         {
             "items": items,
@@ -104,14 +112,17 @@ def get_prediction_detail(
     pred = db.execute(stmt).scalar_one_or_none()
     if not pred:
         from aicrypto.common.errors import AICryptoError, ErrorCode
-        raise AICryptoError(ErrorCode.NOT_FOUND, message=f"Prediction {prediction_id} not found")
-    
+
+        raise AICryptoError(
+            ErrorCode.COMMON_NOT_FOUND, message=f"Prediction {prediction_id} not found"
+        )
+
     # 获取评估结果
     eval_stmt = select(PredictionEvaluation).where(
         PredictionEvaluation.prediction_id == prediction_id
     )
     evaluation = db.execute(eval_stmt).scalar_one_or_none()
-    
+
     data = {
         "prediction": {
             "prediction_id": pred.prediction_id,
@@ -124,8 +135,12 @@ def get_prediction_detail(
             "probability_down": float(pred.probability_down) if pred.probability_down else None,
             "probability_flat": float(pred.probability_flat) if pred.probability_flat else None,
             "price_target": float(pred.price_target) if pred.price_target else None,
-            "price_interval_lower": float(pred.price_interval_lower) if pred.price_interval_lower else None,
-            "price_interval_upper": float(pred.price_interval_upper) if pred.price_interval_upper else None,
+            "price_interval_lower": float(pred.price_interval_lower)
+            if pred.price_interval_lower
+            else None,
+            "price_interval_upper": float(pred.price_interval_upper)
+            if pred.price_interval_upper
+            else None,
             "reference_price": float(pred.reference_price) if pred.reference_price else None,
             "published_at": pred.published_at.isoformat(),
             "expiry_at": pred.expiry_at.isoformat(),
@@ -135,7 +150,7 @@ def get_prediction_detail(
         },
         "evaluation": None,
     }
-    
+
     if evaluation:
         data["evaluation"] = {
             "evaluation_id": evaluation.evaluation_id,
@@ -147,15 +162,21 @@ def get_prediction_detail(
             "brier_score": float(evaluation.brier_score) if evaluation.brier_score else None,
             "brier_is_valid": evaluation.brier_is_valid,
             "interval_is_hit": evaluation.interval_is_hit,
-            "interval_width_pct": float(evaluation.interval_width_pct) if evaluation.interval_width_pct else None,
+            "interval_width_pct": float(evaluation.interval_width_pct)
+            if evaluation.interval_width_pct
+            else None,
             "mfe_pct": float(evaluation.mfe_pct) if evaluation.mfe_pct else None,
             "mae_pct": float(evaluation.mae_pct) if evaluation.mae_pct else None,
-            "price_error_mae": float(evaluation.price_error_mae) if evaluation.price_error_mae else None,
-            "price_error_mape": float(evaluation.price_error_mape) if evaluation.price_error_mape else None,
+            "price_error_mae": float(evaluation.price_error_mae)
+            if evaluation.price_error_mae
+            else None,
+            "price_error_mape": float(evaluation.price_error_mape)
+            if evaluation.price_error_mape
+            else None,
             "is_valid": evaluation.is_valid,
             "skip_reason": evaluation.skip_reason,
         }
-    
+
     return success_payload(
         data,
         request_id=ctx.request_id,

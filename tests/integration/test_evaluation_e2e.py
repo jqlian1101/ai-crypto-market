@@ -4,25 +4,25 @@
 验证完整的评估流程
 """
 
-import pytest
-from datetime import datetime as dt, timedelta
+from datetime import datetime as dt
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
 from aicrypto.infrastructure.database.base import Base
 from aicrypto.infrastructure.database.models.evaluation import (
-    Signal,
     Prediction,
     PredictionEvaluation,
-    AnomalyEvaluation,
+    Signal,
 )
 from aicrypto.infrastructure.database.models.market import MarketCandle
+from aicrypto.infrastructure.logging import get_logger
 from aicrypto.services.batch_evaluation import BatchEvaluationService
 from aicrypto.services.evaluation_api import EvaluationApiService
-from aicrypto.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -85,7 +85,11 @@ class TestEvaluationEndToEnd:
                 reference_price_source="market_trades",
                 direction="UP",
                 confidence=Decimal("0.75"),
-                scenario_probabilities={"UP": Decimal("0.6"), "DOWN": Decimal("0.3"), "FLAT": Decimal("0.1")},
+                scenario_probabilities={
+                    "UP": Decimal("0.6"),
+                    "DOWN": Decimal("0.3"),
+                    "FLAT": Decimal("0.1"),
+                },
                 price_target=Decimal("43000.00"),
                 price_interval_lower=Decimal("41500.00"),
                 price_interval_upper=Decimal("44500.00"),

@@ -13,3 +13,5 @@ export type {
 } from "./useSystemData";
 export { JobRunListView } from "./JobRunListView";
 export { NotificationListView } from "./NotificationListView";
+export { SystemOverviewView } from "./SystemOverviewView";
+export { NotificationPrefsView } from "./NotificationPrefsView";

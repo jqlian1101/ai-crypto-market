@@ -7,12 +7,13 @@
 - 过期判定与评估状态转换
 """
 
-import pytest
-from datetime import datetime as dt, timedelta
+from datetime import datetime as dt
+from datetime import timedelta
 from decimal import Decimal
+
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aicrypto.infrastructure.database.models.evaluation import Prediction, Signal
 from aicrypto.infrastructure.database.models.market import Trade
 from aicrypto.services.prediction_manager import PredictionManager
 from aicrypto.services.signal_manager import SignalManager

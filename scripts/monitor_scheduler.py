@@ -6,14 +6,14 @@
 """
 
 import asyncio
-from datetime import datetime as dt, timedelta
-from typing import Dict, Any, List
+from datetime import datetime as dt
+from datetime import timedelta
+from typing import Any
 
-from sqlalchemy import and_, select, func
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
-from aicrypto.infrastructure.database.base import Base
 from aicrypto.infrastructure.database.models.evaluation import (
     Prediction,
     PredictionEvaluation,
@@ -40,7 +40,7 @@ class SchedulerMonitor:
             expire_on_commit=False,
         )
 
-    async def get_metrics(self) -> Dict[str, Any]:
+    async def get_metrics(self) -> dict[str, Any]:
         """
         获取关键指标
 
@@ -76,13 +76,10 @@ class SchedulerMonitor:
             total_predictions = result.scalar() or 0
 
             # 按状态统计
-            status_stmt = (
-                select(
-                    Prediction.evaluation_status,
-                    func.count(Prediction.prediction_id).label("count"),
-                )
-                .group_by(Prediction.evaluation_status)
-            )
+            status_stmt = select(
+                Prediction.evaluation_status,
+                func.count(Prediction.prediction_id).label("count"),
+            ).group_by(Prediction.evaluation_status)
             result = await db.execute(status_stmt)
             status_counts = {row[0]: row[1] for row in result.all()}
 
@@ -92,24 +89,22 @@ class SchedulerMonitor:
             total_evaluations = result.scalar() or 0
 
             # 有效评估
-            valid_evals_stmt = select(
-                func.count(PredictionEvaluation.evaluation_id)
-            ).where(PredictionEvaluation.is_valid == True)
+            valid_evals_stmt = select(func.count(PredictionEvaluation.evaluation_id)).where(
+                PredictionEvaluation.is_valid == True
+            )
             result = await db.execute(valid_evals_stmt)
             valid_evaluations = result.scalar() or 0
 
             # 准确率
-            accuracy_stmt = (
-                select(func.avg(PredictionEvaluation.direction_is_correct.cast(float)))
-                .where(PredictionEvaluation.is_valid == True)
-            )
+            accuracy_stmt = select(
+                func.avg(PredictionEvaluation.direction_is_correct.cast(float))
+            ).where(PredictionEvaluation.is_valid == True)
             result = await db.execute(accuracy_stmt)
-            accuracy_pct = ((result.scalar() or 0) * 100)
+            accuracy_pct = (result.scalar() or 0) * 100
 
             # Brier 平均值
-            brier_stmt = (
-                select(func.avg(PredictionEvaluation.brier_score))
-                .where(PredictionEvaluation.brier_is_valid == True)
+            brier_stmt = select(func.avg(PredictionEvaluation.brier_score)).where(
+                PredictionEvaluation.brier_is_valid == True
             )
             result = await db.execute(brier_stmt)
             brier_avg = result.scalar()
@@ -163,7 +158,7 @@ class SchedulerMonitor:
         start_time = dt.utcnow()
         end_time = start_time + timedelta(hours=duration_hours)
 
-        metrics_history: List[Dict[str, Any]] = []
+        metrics_history: list[dict[str, Any]] = []
 
         try:
             while dt.utcnow() < end_time:
@@ -192,7 +187,7 @@ class SchedulerMonitor:
                         )
 
                 except Exception as e:
-                    logger.error(f"Error collecting metrics: {str(e)}", exc_info=True)
+                    logger.error(f"Error collecting metrics: {e!s}", exc_info=True)
 
                 # 等待下一个检查周期
                 await asyncio.sleep(interval_seconds)
@@ -205,7 +200,7 @@ class SchedulerMonitor:
             if self.engine:
                 await self.engine.dispose()
 
-    def _generate_report(self, metrics_history: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _generate_report(self, metrics_history: list[dict[str, Any]]) -> dict[str, Any]:
         """
         生成监控报告
 
@@ -252,7 +247,11 @@ class SchedulerMonitor:
                 ),
             },
             "status": (
-                "PASS" if avg_success_rate >= 99 else "WARNING" if avg_success_rate >= 95 else "FAIL"
+                "PASS"
+                if avg_success_rate >= 99
+                else "WARNING"
+                if avg_success_rate >= 95
+                else "FAIL"
             ),
         }
 
@@ -275,8 +274,8 @@ async def main(database_url: str, interval_seconds: int = 60, duration_hours: in
 
 
 if __name__ == "__main__":
-    import sys
     import os
+    import sys
 
     database_url = os.getenv("DATABASE_URL", "")
     if not database_url:
@@ -287,5 +286,5 @@ if __name__ == "__main__":
         report = asyncio.run(main(database_url))
         print(f"\nMonitor Report:\n{report}")
     except Exception as e:
-        logger.error(f"Fatal error: {str(e)}", exc_info=True)
+        logger.error(f"Fatal error: {e!s}", exc_info=True)
         sys.exit(1)

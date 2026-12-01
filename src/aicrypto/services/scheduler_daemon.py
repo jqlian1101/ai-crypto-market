@@ -95,9 +95,13 @@ class APSchedulerDaemon:
             from aicrypto.infrastructure.database.models.scheduler import ScheduledJob
 
             with session_scope(self.settings) as db:
-                jobs = db.execute(
-                    select(ScheduledJob).where(ScheduledJob.enabled == True)  # noqa: E712
-                ).scalars().all()
+                jobs = (
+                    db.execute(
+                        select(ScheduledJob).where(ScheduledJob.enabled == True)  # noqa: E712
+                    )
+                    .scalars()
+                    .all()
+                )
 
             if not jobs:
                 logger.warning(
@@ -122,9 +126,7 @@ class APSchedulerDaemon:
         """
         try:
             if job_def.job_type == "CRON":
-                trigger = CronTrigger.from_crontab(
-                    job_def.cron_expr, timezone="UTC"
-                )
+                trigger = CronTrigger.from_crontab(job_def.cron_expr, timezone="UTC")
                 self.scheduler.add_job(
                     _execute_scheduler_tick,
                     trigger=trigger,
@@ -133,9 +135,7 @@ class APSchedulerDaemon:
                     args=(job_def.job_id,),
                     replace_existing=True,
                 )
-                logger.info(
-                    f"已注册 CRON 任务: {job_def.job_id} cron={job_def.cron_expr}"
-                )
+                logger.info(f"已注册 CRON 任务: {job_def.job_id} cron={job_def.cron_expr}")
             elif job_def.job_type == "INTERVAL":
                 from apscheduler.triggers.interval import IntervalTrigger
 
@@ -152,14 +152,10 @@ class APSchedulerDaemon:
                     f"已注册 INTERVAL 任务: {job_def.job_id} interval={job_def.interval_seconds}s"
                 )
             else:
-                logger.warning(
-                    f"未知任务类型: {job_def.job_type}（job_id={job_def.job_id}）"
-                )
+                logger.warning(f"未知任务类型: {job_def.job_type}（job_id={job_def.job_id}）")
 
         except Exception as exc:
-            logger.error(
-                f"注册任务失败 (job_id={job_def.job_id}): {exc}", exc_info=True
-            )
+            logger.error(f"注册任务失败 (job_id={job_def.job_id}): {exc}", exc_info=True)
 
     def _register_default_jobs(self) -> None:
         """使用默认任务清单注册任务（来自 run_scheduler.py）。"""
@@ -260,7 +256,7 @@ class APSchedulerDaemon:
 
     def register_evaluation_batch(self) -> None:
         """注册批量评估任务（P7 评估层）。
-        
+
         频率：每 5 分钟运行一次，对已到期的预测进行批量评估。
         """
         from apscheduler.triggers.interval import IntervalTrigger
@@ -335,9 +331,7 @@ def _execute_anomaly_scan(job_id: str = "anomaly_scan") -> None:
         if result.status == "SKIPPED_LOCKED":
             logger.info(f"异动扫描上一轮未结束，本轮跳过: job_id={job_id}")
         else:
-            logger.debug(
-                f"异动扫描完成: job_id={job_id} duration_ms={result.duration_ms:.0f}"
-            )
+            logger.debug(f"异动扫描完成: job_id={job_id} duration_ms={result.duration_ms:.0f}")
     except Exception as exc:
         logger.error(f"异动扫描失败: job_id={job_id} error={exc}", exc_info=True)
 
@@ -372,7 +366,7 @@ def _execute_retention(job_id: str = "retention") -> None:
 
 def _execute_evaluation_batch(job_id: str = "evaluation_batch") -> None:
     """批量评估单次执行（P7 评估层）。
-    
+
     - 分布式锁保证多实例下只有一个执行；
     - 一次最多评估 100 条已到期预测；
     - 异常记录但不抛出，保证下一次触发仍执行。
@@ -412,10 +406,7 @@ def _execute_scheduler_tick(job_id: str) -> None:
     # 使用分布式锁确保同一任务只在一个实例上执行
     with DistributedLock(job_id, timeout_seconds=120) as lock:
         if not lock.acquired:
-            logger.info(
-                f"未获得分布式锁，本轮跳过: job_id={job_id} "
-                f"（可能其他实例正在执行）"
-            )
+            logger.info(f"未获得分布式锁，本轮跳过: job_id={job_id} （可能其他实例正在执行）")
             return
 
         # 获得锁，执行调度
@@ -424,9 +415,7 @@ def _execute_scheduler_tick(job_id: str) -> None:
             result = _run_tick()
             logger.debug(f"调度 tick 完成: job_id={job_id} result={result}")
         except Exception as exc:
-            logger.error(
-                f"调度 tick 执行失败: job_id={job_id} error={exc}", exc_info=True
-            )
+            logger.error(f"调度 tick 执行失败: job_id={job_id} error={exc}", exc_info=True)
             # 不重新抛异常，让 APScheduler 捕获并记录，确保下一次执行正常
 
 

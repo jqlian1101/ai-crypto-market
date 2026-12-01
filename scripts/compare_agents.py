@@ -113,7 +113,7 @@ def _sum_cost_since(db: Any, since: dt.datetime) -> tuple[int, int, float, int]:
 
 
 def run_single(db: Any, snapshot: dict[str, Any], settings: Any) -> PathResult:
-    since = dt.datetime.now(dt.timezone.utc)
+    since = dt.datetime.now(dt.UTC)
     started = time.perf_counter()
     try:
         content, _model_id, _pv = generate_report(
@@ -123,7 +123,7 @@ def run_single(db: Any, snapshot: dict[str, Any], settings: Any) -> PathResult:
             tier=ModelTier.TIER_STANDARD,
             commit_metering=False,
         )
-    except Exception as exc:  # noqa: BLE001 - 实验需要记录失败原因
+    except Exception as exc:
         return PathResult(
             ok=False,
             latency_ms=int((time.perf_counter() - started) * 1000),
@@ -143,7 +143,7 @@ def run_single(db: Any, snapshot: dict[str, Any], settings: Any) -> PathResult:
 
 
 def run_multi(db: Any, meter_db: Any, snapshot: dict[str, Any], settings: Any) -> PathResult:
-    since = dt.datetime.now(dt.timezone.utc)
+    since = dt.datetime.now(dt.UTC)
     started = time.perf_counter()
     try:
         outcome = run_multi_agent_analysis(
@@ -156,7 +156,7 @@ def run_multi(db: Any, meter_db: Any, snapshot: dict[str, Any], settings: Any) -
             commit_metering=False,
             requested_tier=ModelTier.TIER_STANDARD,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return PathResult(
             ok=False,
             latency_ms=int((time.perf_counter() - started) * 1000),
@@ -183,7 +183,9 @@ def run_multi(db: Any, meter_db: Any, snapshot: dict[str, Any], settings: Any) -
         extra={
             "effective_tier": str(outcome.effective_tier) if outcome.effective_tier else None,
             "master_summary": (
-                (getattr(master.output, "summary", None) or "")[:300] if master and master.output else None
+                (getattr(master.output, "summary", None) or "")[:300]
+                if master and master.output
+                else None
             ),
             "degraded_reason": outcome.degraded_reason,
             "missing_agents": list(outcome.missing_agents),
@@ -239,7 +241,7 @@ def main() -> None:
         db.rollback()
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
     out_path = OUT_DIR / f"agent_compare_{stamp}.json"
     out_path.write_text(
         json.dumps([asdict(p) for p in pairs], ensure_ascii=False, indent=2, default=str),

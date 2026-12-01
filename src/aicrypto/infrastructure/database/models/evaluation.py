@@ -4,7 +4,6 @@
 
 from datetime import datetime as dt
 from decimal import Decimal
-from typing import Any, Optional
 
 from sqlalchemy import (
     JSON,
@@ -13,12 +12,10 @@ from sqlalchemy import (
     Index,
     Numeric,
     Text,
-    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from aicrypto.infrastructure.database.base import Base, pk
-
 
 # ============================================================================
 # signals 表（PRD 30.9.1）
@@ -69,9 +66,7 @@ class Signal(Base):
     """ 市场类型：SPOT / USDM_FUTURES（CHECK 约束） """
 
     # 基准价（冻结）
-    reference_price: Mapped[Decimal] = mapped_column(
-        Numeric(20, 8), nullable=False
-    )
+    reference_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=False)
     """ 评估基准价 P0（已接收的最新成交价，PRD 33.2） """
 
     reference_price_at: Mapped[dt] = mapped_column(nullable=False)
@@ -86,27 +81,19 @@ class Signal(Base):
     direction: Mapped[str] = mapped_column(Text, nullable=False)
     """ 预测方向：UP / DOWN / FLAT / NEUTRAL """
 
-    confidence: Mapped[Decimal] = mapped_column(
-        Numeric(5, 4), nullable=True
-    )  # e.g., 0.7500
+    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=True)  # e.g., 0.7500
     """ 模型自述置信度（0-1，仅参考，不用于 Brier） """
 
-    scenario_probabilities: Mapped[dict[str, Decimal]] = mapped_column(
-        JSON, nullable=True
-    )
+    scenario_probabilities: Mapped[dict[str, Decimal]] = mapped_column(JSON, nullable=True)
     """ 情景概率分布（{"UP": 0.4, "DOWN": 0.3, "FLAT": 0.3}），用于 Brier Score """
 
     price_target: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=True)
     """ 点价预测（如果有） """
 
-    price_interval_lower: Mapped[Decimal] = mapped_column(
-        Numeric(20, 8), nullable=True
-    )
+    price_interval_lower: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=True)
     """ 价格区间下界（评估时冻结，不事后修改） """
 
-    price_interval_upper: Mapped[Decimal] = mapped_column(
-        Numeric(20, 8), nullable=True
-    )
+    price_interval_upper: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=True)
     """ 价格区间上界 """
 
     # 元数据与管理
@@ -187,12 +174,8 @@ class Prediction(Base):
     """ 三分类概率（供 Brier Score 计算） """
 
     price_target: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=True)
-    price_interval_lower: Mapped[Decimal] = mapped_column(
-        Numeric(20, 8), nullable=True
-    )
-    price_interval_upper: Mapped[Decimal] = mapped_column(
-        Numeric(20, 8), nullable=True
-    )
+    price_interval_lower: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=True)
+    price_interval_upper: Mapped[Decimal] = mapped_column(Numeric(20, 8), nullable=True)
     """ 价格预测或区间 """
 
     # 评估所需的基准信息（冻结，来自关联的 Signal）
@@ -209,9 +192,7 @@ class Prediction(Base):
     is_expired: Mapped[bool] = mapped_column(default=False, nullable=False)
     """ 是否已到期，用于批量查询 """
 
-    evaluation_status: Mapped[str] = mapped_column(
-        Text, default="PENDING", nullable=False
-    )
+    evaluation_status: Mapped[str] = mapped_column(Text, default="PENDING", nullable=False)
     """ 评估状态：PENDING / EVALUATING / COMPLETED / FAILED / SKIPPED """
 
     evaluation_skip_reason: Mapped[str] = mapped_column(Text, nullable=True)
@@ -226,9 +207,7 @@ class Prediction(Base):
         Index("idx_predictions_symbol_expiry", "symbol", "expiry_at"),
         Index("idx_predictions_analysis_run", "analysis_run_id"),
         Index("idx_predictions_expired", "is_expired", "expiry_at"),
-        CheckConstraint(
-            "direction IN ('UP','DOWN','NEUTRAL')", name="ck_predictions_direction"
-        ),
+        CheckConstraint("direction IN ('UP','DOWN','NEUTRAL')", name="ck_predictions_direction"),
         CheckConstraint(
             "evaluation_status IN ('PENDING','EVALUATING','COMPLETED','FAILED','SKIPPED')",
             name="ck_predictions_eval_status",

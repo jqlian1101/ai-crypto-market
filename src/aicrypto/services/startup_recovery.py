@@ -40,7 +40,9 @@ def should_recover(*, due_window_count: int) -> bool:
     return due_window_count > 0
 
 
-def build_recovery_args(settings: Settings, *, days: int = DEFAULT_RECOVERY_DAYS) -> argparse.Namespace:
+def build_recovery_args(
+    settings: Settings, *, days: int = DEFAULT_RECOVERY_DAYS
+) -> argparse.Namespace:
     """构造与 ``backfill_market`` 命令行一致的参数，范围取全部配置的标的与周期。"""
     return argparse.Namespace(
         symbols=settings.MARKET_SYMBOLS,

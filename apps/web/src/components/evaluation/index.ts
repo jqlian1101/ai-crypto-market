@@ -18,6 +18,7 @@ export type {
 } from "./useEvaluation";
 
 export { EvaluationDashboardView } from "./EvaluationDashboardView";
+export { PerformanceView } from "./PerformanceView";
 export { AccuracyChartView } from "./AccuracyChartView";
 export { RulesChartView } from "./RulesChartView";
 export { BrierChartView } from "./BrierChartView";

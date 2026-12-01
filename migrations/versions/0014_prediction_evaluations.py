@@ -56,7 +56,7 @@ def upgrade() -> None:
             name="ck_pred_eval_predicted",
         ),
     )
-    
+
     # 索引
     op.create_index("idx_pred_eval_prediction", "prediction_evaluations", ["prediction_id"])
     op.create_index("idx_pred_eval_evaluated_at", "prediction_evaluations", ["evaluated_at"])

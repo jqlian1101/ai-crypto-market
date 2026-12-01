@@ -8,20 +8,20 @@
 - 资产表现热力图
 """
 
-from datetime import datetime as dt, timedelta
-from typing import Optional, List
+from datetime import datetime as dt
+from datetime import timedelta
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import and_, select, func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from aicrypto.infrastructure.database.models.evaluation import (
+    AnomalyEvaluation,
     Prediction,
     PredictionEvaluation,
-    AnomalyEvaluation,
 )
 from aicrypto.infrastructure.logging import get_logger
-from aicrypto.services.metrics_aggregation import MetricsGroup, MetricsAggregator
 
 logger = get_logger(__name__)
 
@@ -52,7 +52,7 @@ class PredictionAccuracyRankItem:
         self.status = status
         self.can_rank = can_rank
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         return {
             "rank": self.rank,
             "agent_id": self.agent_id,
@@ -71,7 +71,7 @@ class BrierScoreTimeSeriesPoint:
         self,
         timestamp: dt,
         agent_id: str,
-        brier_score: Optional[Decimal],
+        brier_score: Decimal | None,
         sample_count: int,
         is_valid: bool,
     ):
@@ -81,7 +81,7 @@ class BrierScoreTimeSeriesPoint:
         self.sample_count = sample_count
         self.is_valid = is_valid
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": self.timestamp.isoformat(),
             "agent_id": self.agent_id,
@@ -112,7 +112,7 @@ class RuleEffectivenessRankItem:
         self.status = status
         self.can_rank = can_rank
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         return {
             "rank": self.rank,
             "rule_id": self.rule_id,
@@ -137,7 +137,7 @@ class EvaluationApiService:
         db: Session,
         limit: int = 20,
         window_days: int = 7,
-    ) -> List[PredictionAccuracyRankItem]:
+    ) -> list[PredictionAccuracyRankItem]:
         """
         获取预测准确率排行
 
@@ -162,13 +162,15 @@ class EvaluationApiService:
 
             # TODO: 需要先关联 Prediction 表以获取 agent_id 和 model_name
             # 现在仅返回示例数据
-            logger.warning("Accuracy ranking API: Need agent_id/model_name fields in Prediction table")
+            logger.warning(
+                "Accuracy ranking API: Need agent_id/model_name fields in Prediction table"
+            )
 
             return []
 
         except Exception as e:
             logger.error(
-                f"Failed to fetch accuracy ranking: {str(e)}",
+                f"Failed to fetch accuracy ranking: {e!s}",
                 exc_info=True,
             )
             return []
@@ -179,7 +181,7 @@ class EvaluationApiService:
         agent_id: str,
         interval_hours: int = 1,
         lookback_days: int = 7,
-    ) -> List[BrierScoreTimeSeriesPoint]:
+    ) -> list[BrierScoreTimeSeriesPoint]:
         """
         获取 Brier Score 时间序列
 
@@ -206,7 +208,7 @@ class EvaluationApiService:
 
         except Exception as e:
             logger.error(
-                f"Failed to fetch Brier timeseries: {str(e)}",
+                f"Failed to fetch Brier timeseries: {e!s}",
                 exc_info=True,
             )
             return []
@@ -216,7 +218,7 @@ class EvaluationApiService:
         db: Session,
         limit: int = 20,
         window_days: int = 7,
-    ) -> List[RuleEffectivenessRankItem]:
+    ) -> list[RuleEffectivenessRankItem]:
         """
         获取规则有效性排名
 
@@ -268,7 +270,7 @@ class EvaluationApiService:
 
         except Exception as e:
             logger.error(
-                f"Failed to fetch rule effectiveness ranking: {str(e)}",
+                f"Failed to fetch rule effectiveness ranking: {e!s}",
                 exc_info=True,
             )
             return []
@@ -309,13 +311,13 @@ class EvaluationApiService:
 
         except Exception as e:
             logger.error(
-                f"Failed to fetch asset heatmap: {str(e)}",
+                f"Failed to fetch asset heatmap: {e!s}",
                 exc_info=True,
             )
             return {"symbols": [], "agents": [], "data": []}
 
     @staticmethod
-    def get_evaluation_summary(db: Session) -> dict:
+    def get_evaluation_summary(db: Session) -> dict[str, Any]:
         """
         获取评估系统总体统计
 
@@ -344,25 +346,22 @@ class EvaluationApiService:
             evaluated = result.scalar() or 0
 
             # 查询待评估
-            pending_stmt = (
-                select(func.count(Prediction.prediction_id))
-                .where(Prediction.evaluation_status == "PENDING")
+            pending_stmt = select(func.count(Prediction.prediction_id)).where(
+                Prediction.evaluation_status == "PENDING"
             )
             result = db.execute(pending_stmt)
             pending = result.scalar() or 0
 
             # 查询准确率平均值
-            accuracy_stmt = (
-                select(func.avg(PredictionEvaluation.direction_is_correct.cast(float)))
-                .where(PredictionEvaluation.is_valid == True)
-            )
+            accuracy_stmt = select(
+                func.avg(PredictionEvaluation.direction_is_correct.cast(float))
+            ).where(PredictionEvaluation.is_valid == True)
             result = db.execute(accuracy_stmt)
             accuracy_avg = (result.scalar() or 0) * 100  # 转换为百分比
 
             # 查询 Brier 平均值
-            brier_stmt = (
-                select(func.avg(PredictionEvaluation.brier_score))
-                .where(PredictionEvaluation.brier_is_valid == True)
+            brier_stmt = select(func.avg(PredictionEvaluation.brier_score)).where(
+                PredictionEvaluation.brier_is_valid == True
             )
             result = db.execute(brier_stmt)
             brier_avg = result.scalar() or None
@@ -387,13 +386,15 @@ class EvaluationApiService:
                 "pending": pending,
                 "accuracy_avg": float(accuracy_avg) if accuracy_avg else None,
                 "brier_avg": float(brier_avg) if brier_avg else None,
-                "last_evaluation_at": last_evaluation_at.isoformat() if last_evaluation_at else None,
+                "last_evaluation_at": last_evaluation_at.isoformat()
+                if isinstance(last_evaluation_at, dt)
+                else None,
                 "next_evaluation_at": (dt.utcnow() + timedelta(minutes=5)).isoformat(),
             }
 
         except Exception as e:
             logger.error(
-                f"Failed to fetch evaluation summary: {str(e)}",
+                f"Failed to fetch evaluation summary: {e!s}",
                 exc_info=True,
             )
             return {

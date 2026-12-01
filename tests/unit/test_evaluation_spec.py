@@ -8,19 +8,20 @@
 - 口径版本化
 """
 
-import pytest
 from decimal import Decimal
+
+import pytest
 
 from aicrypto.domain.evaluation.evaluation_spec import (
     DIRECTION_THRESHOLD_PCT,
     EVALUATOR_VERSION,
     EVALUATOR_VERSION_NOTES,
+    MIN_SAMPLES,
     OVERLAP_RATIO_THRESHOLD,
     REFERENCE_PRICE_MAX_STALENESS_SECONDS,
     DirectionLabel,
     EconomicIndicatorSpec,
     EvaluationSkipReason,
-    MIN_SAMPLES,
     PredictionDirection,
     SampleSizeStatus,
     SampleSizeThreshold,
@@ -34,7 +35,7 @@ class TestDirectionThreshold:
 
     def test_direction_threshold_initial_value(self):
         """初始阈值应为 0.30%（PRD 33.3.1）"""
-        assert DIRECTION_THRESHOLD_PCT == Decimal("0.30")
+        assert Decimal("0.30") == DIRECTION_THRESHOLD_PCT
 
     def test_direction_labels_defined(self):
         """三个方向标签应明确定义"""
@@ -150,7 +151,7 @@ class TestOverlapDetection:
 
     def test_overlap_threshold_fifty_percent(self):
         """重叠判定阈值应为 50%"""
-        assert OVERLAP_RATIO_THRESHOLD == Decimal("0.50")
+        assert Decimal("0.50") == OVERLAP_RATIO_THRESHOLD
 
 
 class TestEvaluationSkipReasons:
@@ -203,4 +204,4 @@ class TestBrierScoreBaseline:
         """恒定预测 0.5 时的 Brier 值应为 0.25（范围 [0,1]）"""
         from aicrypto.domain.evaluation.evaluation_spec import BRIER_SCORE_BRIER_THRESHOLD
 
-        assert BRIER_SCORE_BRIER_THRESHOLD == Decimal("0.25")
+        assert Decimal("0.25") == BRIER_SCORE_BRIER_THRESHOLD

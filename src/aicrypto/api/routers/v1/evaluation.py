@@ -31,7 +31,7 @@ def get_prediction_accuracy_ranking(
 ) -> dict[str, Any]:
     """
     获取预测准确率排行。
-    
+
     按 Agent 分组，计算准确率，按准确率降序排列。
     """
     items = EvaluationApiService.get_prediction_accuracy_ranking(
@@ -58,7 +58,7 @@ def get_brier_score_timeseries(
 ) -> dict[str, Any]:
     """
     获取 Agent 的 Brier Score 时间序列。
-    
+
     按指定时间间隔聚合，计算平均 Brier Score。
     """
     points = EvaluationApiService.get_brier_score_timeseries(
@@ -87,7 +87,7 @@ def get_rule_effectiveness_ranking(
 ) -> dict[str, Any]:
     """
     获取规则有效性排名。
-    
+
     从 anomaly_evaluations 表聚合，按准确率排序。
     """
     items = EvaluationApiService.get_rule_effectiveness_ranking(
@@ -112,12 +112,10 @@ def get_asset_performance_heatmap(
 ) -> dict[str, Any]:
     """
     获取资产表现热力图数据。
-    
+
     按资产分组，计算准确率，用于热力图展示。
     """
-    heatmap_data = EvaluationApiService.get_asset_performance_heatmap(
-        db, window_days=window_days
-    )
+    heatmap_data = EvaluationApiService.get_asset_performance_heatmap(db, window_days=window_days)
     return success_payload(
         heatmap_data,
         request_id=ctx.request_id,
@@ -138,7 +136,7 @@ def get_evaluation_summary(
 ) -> dict[str, Any]:
     """
     获取评估系统总体统计。
-    
+
     包含：总预测数、已评估数、待评估数、准确率平均值、Brier 平均值、最后评估时刻等。
     """
     summary = EvaluationApiService.get_evaluation_summary(db)

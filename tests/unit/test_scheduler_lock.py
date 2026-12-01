@@ -44,9 +44,7 @@ class TestPostgresAdvisoryLock:
         mock_db.execute.return_value.scalar.return_value = True
 
         lock_backend = PostgresAdvisoryLock(mock_db)
-        token = lock_backend.acquire(
-            "test_job", lock_ttl_seconds=30, owner_id="custom_owner"
-        )
+        token = lock_backend.acquire("test_job", lock_ttl_seconds=30, owner_id="custom_owner")
 
         assert token.owner_id == "custom_owner"
 
@@ -189,9 +187,7 @@ class TestDistributedLock:
             with patch("aicrypto.services.scheduler_lock.get_settings") as mock_settings_func:
                 mock_settings_func.return_value.SCHEDULER_LOCK_MODE = "postgres_advisory"
 
-                with patch(
-                    "aicrypto.infrastructure.database.session.get_engine"
-                ) as mock_engine:
+                with patch("aicrypto.infrastructure.database.session.get_engine") as mock_engine:
                     mock_conn = MagicMock()
                     mock_engine.return_value.connect.return_value = mock_conn
 
@@ -207,9 +203,7 @@ class TestDistributedLock:
             with patch("aicrypto.services.scheduler_lock.get_settings") as mock_settings_func:
                 mock_settings_func.return_value.SCHEDULER_LOCK_MODE = "postgres_advisory"
 
-                with patch(
-                    "aicrypto.infrastructure.database.session.get_engine"
-                ) as mock_engine:
+                with patch("aicrypto.infrastructure.database.session.get_engine") as mock_engine:
                     mock_conn = MagicMock()
                     mock_engine.return_value.connect.return_value = mock_conn
 
@@ -233,9 +227,7 @@ class TestDistributedLock:
             with patch("aicrypto.services.scheduler_lock.get_settings") as mock_settings_func:
                 mock_settings_func.return_value.SCHEDULER_LOCK_MODE = "postgres_advisory"
 
-                with patch(
-                    "aicrypto.infrastructure.database.session.get_engine"
-                ) as mock_engine:
+                with patch("aicrypto.infrastructure.database.session.get_engine") as mock_engine:
                     mock_conn = MagicMock()
                     mock_engine.return_value.connect.return_value = mock_conn
 

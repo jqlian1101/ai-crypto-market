@@ -5,15 +5,15 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select, func, desc
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from aicrypto.api.auth import require_auth
 from aicrypto.api.dependencies import RequestContext, get_request_context
 from aicrypto.common.clock import now
 from aicrypto.common.responses import SuccessResponse, success_payload
-from aicrypto.infrastructure.database.session import get_db
 from aicrypto.infrastructure.database.models.analysis import AgentRun
+from aicrypto.infrastructure.database.session import get_db
 
 router = APIRouter(prefix="/agents", dependencies=[Depends(require_auth)])
 
@@ -27,27 +27,27 @@ def list_agents(
 ) -> dict[str, Any]:
     """
     获取 Agent 列表及其统计信息。
-    
+
     包含每个 Agent 的运行数、成功率、平均耗时等。
     """
     # 获取所有不同的 agent_name
     agent_names_stmt = select(AgentRun.agent_name).distinct()
     agent_names = db.execute(agent_names_stmt).scalars().all()
-    
+
     items = []
     for agent_name in agent_names:
         # 统计该 Agent 的运行数据
         runs_stmt = select(AgentRun).where(AgentRun.agent_name == agent_name)
         runs = db.execute(runs_stmt).scalars().all()
-        
+
         total_runs = len(runs)
         successful_runs = len([r for r in runs if r.status == "SUCCESS"])
         failed_runs = len([r for r in runs if r.status == "FAILED"])
         avg_duration = sum(r.duration_ms for r in runs if r.duration_ms) / total_runs if runs else 0
-        
+
         # 获取最新的 Agent 版本信息
         latest_run = max(runs, key=lambda r: r.started_at) if runs else None
-        
+
         item = {
             "agent_name": agent_name,
             "version": latest_run.agent_version if latest_run else "unknown",
@@ -60,12 +60,12 @@ def list_agents(
             "last_run_at": latest_run.started_at.isoformat() if latest_run else None,
         }
         items.append(item)
-    
+
     # 排序并分页
-    items = sorted(items, key=lambda x: x["last_run_at"] or "")[::-1]
+    items = sorted(items, key=lambda x: str(x["last_run_at"] or ""), reverse=True)
     total = len(items)
-    items = items[offset:offset + limit]
-    
+    items = items[offset : offset + limit]
+
     return success_payload(
         {
             "items": items,
@@ -90,32 +90,38 @@ def get_agent_detail(
     获取单个 Agent 的详情及其最近的运行记录。
     """
     # 获取该 Agent 的所有运行
-    runs_stmt = select(AgentRun).where(
-        AgentRun.agent_name == agent_name
-    ).order_by(desc(AgentRun.started_at)).limit(limit)
+    runs_stmt = (
+        select(AgentRun)
+        .where(AgentRun.agent_name == agent_name)
+        .order_by(desc(AgentRun.started_at))
+        .limit(limit)
+    )
     runs = db.execute(runs_stmt).scalars().all()
-    
+
     if not runs:
         from aicrypto.common.errors import AICryptoError, ErrorCode
-        raise AICryptoError(ErrorCode.NOT_FOUND, message=f"Agent {agent_name} not found")
-    
+
+        raise AICryptoError(ErrorCode.COMMON_NOT_FOUND, message=f"Agent {agent_name} not found")
+
     # 聚合统计
     total_runs = db.query(AgentRun).filter(AgentRun.agent_name == agent_name).count()
-    successful_runs = db.query(AgentRun).filter(
-        AgentRun.agent_name == agent_name,
-        AgentRun.status == "SUCCESS"
-    ).count()
-    failed_runs = db.query(AgentRun).filter(
-        AgentRun.agent_name == agent_name,
-        AgentRun.status == "FAILED"
-    ).count()
-    
+    successful_runs = (
+        db.query(AgentRun)
+        .filter(AgentRun.agent_name == agent_name, AgentRun.status == "SUCCESS")
+        .count()
+    )
+    failed_runs = (
+        db.query(AgentRun)
+        .filter(AgentRun.agent_name == agent_name, AgentRun.status == "FAILED")
+        .count()
+    )
+
     # 计算平均耗时
-    runs_with_duration = [r for r in runs if r.duration_ms]
-    avg_duration = sum(r.duration_ms for r in runs_with_duration) / len(runs_with_duration) if runs_with_duration else 0
-    
+    durations = [r.duration_ms for r in runs if r.duration_ms is not None]
+    avg_duration = sum(durations) / len(durations) if durations else 0
+
     latest_run = runs[0]
-    
+
     # 转换运行记录
     run_items = []
     for run in runs:
@@ -130,7 +136,7 @@ def get_agent_detail(
             "degraded_reason": run.degraded_reason,
         }
         run_items.append(run_item)
-    
+
     data = {
         "agent_name": agent_name,
         "version": latest_run.agent_version,
@@ -146,7 +152,7 @@ def get_agent_detail(
         },
         "recent_runs": run_items,
     }
-    
+
     return success_payload(
         data,
         request_id=ctx.request_id,
