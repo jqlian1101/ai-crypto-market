@@ -28,6 +28,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from aicrypto.common.clock import now
 from aicrypto.common.errors import AICryptoError, ErrorCode
@@ -87,6 +88,7 @@ from aicrypto.services.partial_result import (
     DEGRADED_REASON_TIMEOUT,
     build_partial_content,
 )
+from aicrypto.services.prediction_registration import register_from_report
 from aicrypto.services.tier_routing import (
     TierFallbackReason,
     resolve_tier_route,
@@ -1257,13 +1259,14 @@ def process_one(settings: Settings) -> bool:
                 )
             if time.monotonic() - started > settings.LLM_ANALYSIS_TOTAL_BUDGET_SECONDS:
                 raise TimeoutError("分析任务超过总时限")
+            published_at = now()
             create_report(
                 db,
                 run_id=run_id,
                 market_snapshot_id=snapshot["snapshot_id"],
                 content=content,
                 status=AnalysisRunStatus.PARTIAL,
-                now=now(),
+                now=published_at,
                 versions={
                     "model_id": model_id,
                     "prompt_version": prompt_version,
@@ -1272,6 +1275,14 @@ def process_one(settings: Settings) -> bool:
                     "requested_tier": str(call_info.get("requested_tier", tier)),
                 },
                 degraded_reason=call_info.get("degraded_reason"),
+            )
+            # 报告发布后登记预测（PRD 30.9.2）。与报告同一事务：登记失败则整体回滚。
+            _register_prediction_for_report(
+                db,
+                run_id=run_id,
+                content=content,
+                degraded_reason=call_info.get("degraded_reason"),
+                published_at=published_at,
             )
             create_ai_revision(
                 db,
@@ -1384,6 +1395,33 @@ def process_one(settings: Settings) -> bool:
             details=exc.details if isinstance(exc, AICryptoError) else {},
         )
     return True
+
+
+def _register_prediction_for_report(
+    db: Session,
+    *,
+    run_id: str,
+    content: AnalysisReportContent,
+    degraded_reason: str | None,
+    published_at: dt.datetime,
+) -> str | None:
+    """报告发布后登记预测。须与 ``create_report`` 同一事务调用。
+
+    ``market_type`` 不在快照字典里，以运行记录为准（与 ``create_report``
+    校验快照一致性时的口径相同）。
+    """
+    run_row = db.get(AnalysisRunRecord, run_id)
+    if run_row is None:
+        return None
+    return register_from_report(
+        db,
+        analysis_run_id=run_id,
+        symbol=run_row.symbol,
+        market_type=run_row.market_type,
+        content=content,
+        degraded_reason=degraded_reason,
+        published_at=published_at,
+    )
 
 
 def _publish_partial_report(
@@ -1547,13 +1585,14 @@ def process_one_multi(settings: Settings) -> bool:
                 master_output,
                 missing_agents=outcome.missing_agents,
             )
+            published_at = now()
             create_report(
                 db,
                 run_id=run_id,
                 market_snapshot_id=snapshot["snapshot_id"],
                 content=content,
                 status=AnalysisRunStatus.PARTIAL,
-                now=now(),
+                now=published_at,
                 versions={
                     "model_id": master_output.model_id,
                     "prompt_version": master_output.prompt_version,
@@ -1573,6 +1612,13 @@ def process_one_multi(settings: Settings) -> bool:
                 # 的产物），于是降级被**静默吞掉**：
                 # 读者以为拿到的是原档位的结论。
                 degraded_reason=outcome.degraded_reason,
+            )
+            _register_prediction_for_report(
+                db,
+                run_id=run_id,
+                content=content,
+                degraded_reason=outcome.degraded_reason,
+                published_at=published_at,
             )
             create_ai_revision(
                 db,

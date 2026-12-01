@@ -36,7 +36,7 @@ def test_build_stream_url_per_market() -> None:
     spot = build_stream_url("SPOT", ["btcusdt@aggTrade"])
     fut = build_stream_url("USDM_FUTURES", ["btcusdt@aggTrade", "btcusdt@markPrice@1s"])
     assert spot == "wss://stream.binance.com:9443/stream?streams=btcusdt@aggTrade"
-    assert fut.startswith("wss://fstream.binance.com/stream?streams=")
+    assert fut.startswith("wss://fstream.binance.com/market/stream?streams=")
 
 
 @pytest.mark.parametrize(

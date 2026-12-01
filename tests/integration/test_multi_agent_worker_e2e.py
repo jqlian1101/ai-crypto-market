@@ -259,6 +259,24 @@ def test_process_one_multi_publishes_report_end_to_end(
     assert "【事实】" in joined, "事实/推断/假设的标注必须保留在报告里"
     assert "【假设】" in joined, "假设必须留在分歧栏（它是未验证的推测）"
 
+    # ---- 2b. 预测登记（PRD 30.9.2）----
+    # Master 给出了结论（偏多）且无降级 → 必须恰好登记一条 UP 预测，概率与报告一致。
+    from aicrypto.infrastructure.database.models.evaluation import Prediction
+
+    predictions = list(
+        db_env.scalars(select(Prediction).where(Prediction.analysis_run_id == run_id))
+    )
+    assert len(predictions) == 1, f"有结论的报告应登记 1 条预测，实际 {len(predictions)}"
+    prediction = predictions[0]
+    assert prediction.direction == "UP"
+    assert prediction.symbol == "E2EMULTIUSDT"
+    assert prediction.market_type == "SPOT"
+    assert float(prediction.probability_up) == 0.5
+    assert float(prediction.probability_down) == 0.3
+    assert float(prediction.probability_flat) == 0.2
+    assert prediction.evaluation_status == "PENDING"
+    assert prediction.expiry_at - prediction.prediction_window_start == dt.timedelta(hours=4)
+
     # ---- 3. 落库 ----
     runs = list(db_env.scalars(select(AgentRun)))
     outputs = list(db_env.scalars(select(AgentOutputRow)))

@@ -10,10 +10,12 @@
 
 from datetime import datetime as dt
 from datetime import timedelta
+
+from aicrypto.common.clock import now as clock_now
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from aicrypto.infrastructure.database.models.evaluation import (
@@ -158,8 +160,6 @@ class EvaluationApiService:
 
         try:
             # 从 prediction_evaluations 查询评估结果
-            cutoff_time = dt.utcnow() - timedelta(days=window_days)
-
             # TODO: 需要先关联 Prediction 表以获取 agent_id 和 model_name
             # 现在仅返回示例数据
             logger.warning(
@@ -238,7 +238,7 @@ class EvaluationApiService:
         )
 
         try:
-            cutoff_time = dt.utcnow() - timedelta(days=window_days)
+            cutoff_time = clock_now() - timedelta(days=window_days)
 
             # 查询 anomaly_evaluations 表
             stmt = (
@@ -298,8 +298,6 @@ class EvaluationApiService:
         logger.info("Fetching asset performance heatmap", extra={"window_days": window_days})
 
         try:
-            cutoff_time = dt.utcnow() - timedelta(days=window_days)
-
             # TODO: 需要关联 Prediction 表获取 symbol 和 agent_id
             logger.warning("Asset heatmap API: Need agent_id in Prediction table")
 
@@ -353,8 +351,15 @@ class EvaluationApiService:
             pending = result.scalar() or 0
 
             # 查询准确率平均值
+            # direction_is_correct 为 boolean：PostgreSQL 不允许 CAST(bool AS FLOAT)，
+            # 用 CASE 显式映射为 1.0/0.0 后取平均（两种方言均合法）。
             accuracy_stmt = select(
-                func.avg(PredictionEvaluation.direction_is_correct.cast(float))
+                func.avg(
+                    case(
+                        (PredictionEvaluation.direction_is_correct.is_(True), 1.0),
+                        else_=0.0,
+                    )
+                )
             ).where(PredictionEvaluation.is_valid == True)
             result = db.execute(accuracy_stmt)
             accuracy_avg = (result.scalar() or 0) * 100  # 转换为百分比
@@ -389,7 +394,7 @@ class EvaluationApiService:
                 "last_evaluation_at": last_evaluation_at.isoformat()
                 if isinstance(last_evaluation_at, dt)
                 else None,
-                "next_evaluation_at": (dt.utcnow() + timedelta(minutes=5)).isoformat(),
+                "next_evaluation_at": (clock_now() + timedelta(minutes=5)).isoformat(),
             }
 
         except Exception as e:

@@ -33,6 +33,11 @@ from aicrypto.infrastructure.database.models.notification import (
 from aicrypto.infrastructure.database.models.report import AnalysisReportRecord, AnalysisRunRecord
 from aicrypto.infrastructure.notifications import feishu
 from aicrypto.infrastructure.notifications.render import render_anomaly_card, render_test_card
+from aicrypto.infrastructure.notifications.templates import get_latest_body
+
+ANOMALY_TITLE_TEMPLATE_KEY = "anomaly_title"
+ANOMALY_BODY_TEMPLATE_KEY = "anomaly_body"
+ANOMALY_INTERPRETATION_TEMPLATE_KEY = "anomaly_interpretation"
 
 
 class DeliveryOutcome:
@@ -95,7 +100,14 @@ async def deliver_anomaly(
         return _record_skipped(db, event, reason="dedup_hit")
 
     body, interpretation = _load_interpretation(db, event)
-    payload = render_anomaly_card(event, body=body, interpretation=interpretation)
+    payload = render_anomaly_card(
+        event,
+        body=body,
+        interpretation=interpretation,
+        title_template=get_latest_body(db, ANOMALY_TITLE_TEMPLATE_KEY, "feishu"),
+        body_template=get_latest_body(db, ANOMALY_BODY_TEMPLATE_KEY, "feishu"),
+        interpretation_template=get_latest_body(db, ANOMALY_INTERPRETATION_TEMPLATE_KEY, "feishu"),
+    )
     return await _send_with_retry(
         db,
         redis,

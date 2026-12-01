@@ -172,7 +172,9 @@ class TestEconomicIndicators:
         spec = EconomicIndicatorSpec()
         assert "净盈亏" in spec.net_return
         assert "Σ成本" in spec.cost_ratio
-        assert "Sharpe" in spec.sharpe_ratio
+        # PRD 33.9：Sharpe = mean(r)/std(r)，按每笔交易收益、不年化
+        assert "mean(r) / std(r)" in spec.sharpe_ratio
+        assert "不年化" in spec.sharpe_ratio
 
     def test_no_annualization_enforcement(self):
         """经济性指标应不年化（PRD 33.9「口径要点」第 1 条）"""

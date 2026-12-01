@@ -422,11 +422,23 @@
   - [x] 首投立即推送，满足 5 秒 SLO；AI 解读作为独立 revision 1 推送，标题不同
   - [ ] 同规则 WARN 的 30 秒窗口聚合合并（PRD 2136 行）：语义与 `AGGREGATE`（PRD 2076 行，"永不单独推送"）冲突，待 PRD 澄清，见 `遗留问题.md` L-39
 - [ ] 免打扰（按用户时区）
-- [ ] 通知模板（`notification_templates`）与 `notification_channel_state`
+- [x] 渠道状态表 `notification_channel_state`（令牌桶、企微 token 缓存、连续失败计数、健康度；迁移 `0016_notification_channel_state`，模型单测 `tests/unit/test_notification_channel_state_model.py`，真库约束测试 `tests/integration/test_notification_channel_state.py`）
+- [x] 通知模板 `notification_templates`（第一步：仅内容层）：按 `(template_key, channel, version)` 版本化，`body` 存模板文本；迁移 `0017_notification_templates`，单测 `tests/unit/test_notification_template_model.py`，真库测试 `tests/integration/test_notification_templates.py`
+  - [x] 第二步（内容接入）：`infrastructure/notifications/templates.py` 提供 `get_latest_body`（按 max(version) 取最新、按渠道隔离）与 `render_body`（`string.Template`，缺变量抛错）；`deliver_anomaly` 以 `anomaly_title` 模板覆盖飞书卡片标题，无模板或变量缺失时回退代码内置标题。单测 `tests/unit/test_notification_templates_render.py`，真库 `tests/integration/test_notification_template_lookup.py`
+  - [x] 正文模板化：`anomaly_body`（事件主体）与 `anomaly_interpretation`（AI 解读，仅 FULL）两个键，每个独立回退到代码文案；降级（BRIEF）一律使用代码降级文案。单测扩充至 `tests/unit/test_notification_templates_render.py`（共 12 个用例）
+  - [ ] Jinja2 渲染：未引入依赖，待确认是否需要条件分支、循环等能力后再决定
+  - [ ] 模板内容的初始化与管理接口（后续步骤）
 - [ ] 死信重试由调度中心驱动
 - [ ] 推送失败有重试与降级，记录 `notification_events`
 - [ ] 测试接口 `channel` 必填，测试消息不向真实接收人广播（PRD 22.8、31.9）
 ## P7：预测追踪与评估（Phase 4–5，M4、M5）
+
+> 本轮修复（已通过 `tests/unit` + `tests/integration` 全量：1451 passed）：
+> - 评估方向映射：数据库 `UP/DOWN/NEUTRAL` 显式映射为评估域 `LONG/SHORT/NEUTRAL`（`evaluation_aggregator._to_predicted_direction`），修复 UP/DOWN 预测无法评估的问题
+> - 信号登记补写 `created_at` / `updated_at`（NOT NULL）
+> - 评估与预测路径的朴素 `utcnow()` 统一改为 `clock_now()`
+> - 集成测试统一为 PostgreSQL 事务回滚（SQLite 无法渲染 ARRAY 列），`test_evaluation_e2e.py` / `test_prediction_lifecycle.py` 改为同步栈
+> - 待确认：基准价超过 5 秒窗口时直接拒绝登记（`signal_manager._get_reference_price`），与"陈旧但警告"的旧测试意图不一致；现按 PRD 33.2 的 ≤5s 口径断言拒绝。若需改为"警告但登记"，需调整查询窗口。
 
 **口径先行（必须早于追踪代码）**
 - [ ] 按 PRD 第 33 章定稿评估口径：基准价 P0、方向阈值 θ=0.30%、Brier、区间与覆盖率、MFE/MAE、失效判定
@@ -504,7 +516,8 @@
 - [ ] 核对 PRD 第 30.9 节完整表清单，补齐缺失表
 - [x] 调度表 `scheduled_jobs`、`job_runs`、`job_locks` 已建（`0008_scheduler_tables`）
 - [x] 评估相关表已建：`signals`、`predictions`、`anomaly_evaluations`、`prediction_evaluations`（迁移 `0013`–`0015`）
-- [ ] 待建表：`notification_templates`、`notification_channel_state`
+- [x] `notification_channel_state` 已建（`0016_notification_channel_state`）
+- [x] `notification_templates` 已建（`0017_notification_templates`，第一步仅内容层）
       （`model_pricing` 已于 `0006_model_pricing` 建立）
 - [ ] 核对已有表与 PRD 第 30 章字段、索引、CHECK 约束一致
 

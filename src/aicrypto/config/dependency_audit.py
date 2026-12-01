@@ -278,6 +278,17 @@ DEFAULT_WHITELIST: tuple[WhitelistEntry, ...] = (
         planned_for="P5",
     ),
     WhitelistEntry(
+        "SCHEDULER_MAX_RETRIES",
+        reason="重试链路未接入：scheduler_reconcile_db.reconcile_running_jobs 生产无调用方，"
+        "调用处也未传入本配置（当前实际为默认 0，即永不重试）",
+        planned_for="P5",
+    ),
+    WhitelistEntry(
+        "SCHEDULER_RETRY_BASE_DELAY_SECONDS",
+        reason="重试退避同样随 reconcile_running_jobs 一并未接入，本配置未被读取",
+        planned_for="P5",
+    ),
+    WhitelistEntry(
         "ANOMALY_EVAL_HORIZONS",
         reason="异动评估时长的判定口径未实现（PRD 22.6 / P7 评估）",
         planned_for="P7",

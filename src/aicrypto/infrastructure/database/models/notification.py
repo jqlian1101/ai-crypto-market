@@ -152,14 +152,78 @@ class NotificationPreferences(Base):
     )
 
 
+NOTIFICATION_CHANNEL_HEALTH = ("HEALTHY", "DEGRADED", "UNAVAILABLE", "UNKNOWN")
+
+
+class NotificationTemplate(Base):
+    """消息模板版本（PRD 30.6 / 22.7）。
+
+    同一语义结构按渠道分别渲染，因此主键包含 channel。
+    version 从 1 递增；取最新版本即取 max(version)。第一步只存模板文本，
+    渲染（Jinja2）与投递不在本表职责内。
+    """
+
+    __tablename__ = "notification_templates"
+    template_key: Mapped[str] = mapped_column(Text, nullable=False, primary_key=True)
+    channel: Mapped[str] = mapped_column(Text, nullable=False, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, primary_key=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(nullable=False)
+
+    __table_args__ = (
+        pk("pk_notif_templates", "template_key", "channel", "version"),
+        ck(
+            "notif_templates_channel",
+            "channel IN (" + ",".join(f"'{c}'" for c in NOTIFICATION_CHANNELS) + ")",
+        ),
+        ck("notif_templates_version", "version >= 1"),
+        ck("notif_templates_body", "length(body) > 0"),
+    )
+
+
+class NotificationChannelState(Base):
+    """各渠道的限流状态与 token 缓存（PRD 30.6 / 22.7）。
+
+    一行一个渠道（主键 channel）。必须持久化：
+    - 令牌桶跨重启保留，否则重启会瞬时打爆渠道限流；
+    - 企微 access_token 跨 worker 共享，避免重复 gettoken 触发频率限制。
+    """
+
+    __tablename__ = "notification_channel_state"
+    channel: Mapped[str] = mapped_column(Text, nullable=False, primary_key=True)
+    token_bucket: Mapped[dict[str, Any]] = json_column(nullable=False)
+    access_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    access_token_expires_at: Mapped[dt.datetime | None] = mapped_column(nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    last_error: Mapped[Any] = json_column(nullable=True)
+    last_success_at: Mapped[dt.datetime | None] = mapped_column(nullable=True)
+    health: Mapped[str] = mapped_column(
+        Text, nullable=False, default="UNKNOWN", server_default="UNKNOWN"
+    )
+    updated_at: Mapped[dt.datetime] = mapped_column(nullable=False)
+
+    __table_args__ = (
+        pk("pk_notif_channel_state", "channel"),
+        ck(
+            "notif_channel_state_health",
+            "health IN ('HEALTHY','DEGRADED','UNAVAILABLE','UNKNOWN')",
+        ),
+    )
+
+
 __all__ = [
     "NOTIFICATION_CHANNELS",
+    "NOTIFICATION_CHANNEL_HEALTH",
     "NOTIFICATION_DELIVERY_MODES",
     "NOTIFICATION_DELIVERY_STATUSES",
     "NOTIFICATION_EVENT_TYPES",
     "NOTIFICATION_RENDERED_TYPES",
     "NOTIFICATION_SEVERITIES",
+    "NotificationChannelState",
     "NotificationDeadLetter",
     "NotificationEvent",
     "NotificationPreferences",
+    "NotificationTemplate",
 ]

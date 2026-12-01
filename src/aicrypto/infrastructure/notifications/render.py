@@ -12,6 +12,7 @@ from typing import Any
 
 from aicrypto.domain.anomaly.revision import RevisionBody
 from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent
+from aicrypto.infrastructure.notifications.templates import render_body
 
 SEVERITY_TEMPLATE = {
     "CRITICAL": "red",
@@ -27,6 +28,29 @@ MAX_INVALIDATION_ITEMS = 3
 
 def _truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _interpretation_vars(
+    body: RevisionBody, interpretation: dict[str, Any] | None
+) -> dict[str, str]:
+    """把解读字段展平为模板变量。降级（BRIEF）时不提供，使模板自动回退到代码文案。"""
+    if body is not RevisionBody.FULL or not interpretation:
+        return {}
+    probs = interpretation.get("scenario_probabilities") or {}
+    return {
+        "summary": _truncate(str(interpretation.get("summary") or ""), SUMMARY_MAX_CHARS),
+        "market_bias": str(interpretation.get("market_bias") or ""),
+        "prob_up": f"{probs['up']:.0%}" if "up" in probs else "",
+        "prob_down": f"{probs['down']:.0%}" if "down" in probs else "",
+        "prob_flat": f"{probs['flat']:.0%}" if "flat" in probs else "",
+        "dominant_factors": "；".join(
+            str(f) for f in (interpretation.get("dominant_factors") or [])[:3]
+        ),
+        "invalidation_conditions": "；".join(
+            str(i)
+            for i in (interpretation.get("invalidation_conditions") or [])[:MAX_INVALIDATION_ITEMS]
+        ),
+    }
 
 
 def _interpretation_lines(body: RevisionBody, interpretation: dict[str, Any] | None) -> list[str]:
@@ -57,33 +81,77 @@ def _interpretation_lines(body: RevisionBody, interpretation: dict[str, Any] | N
     return lines
 
 
+def _try_render(template: str | None, variables: dict[str, Any]) -> str | None:
+    """模板存在且变量齐全时返回渲染结果，否则返回 ``None`` 由调用方回退。"""
+    if template is None:
+        return None
+    try:
+        return render_body(template, variables)
+    except KeyError:
+        return None
+
+
 def render_anomaly_card(
     event: AnomalyEvent,
     *,
     body: RevisionBody = RevisionBody.NONE,
     interpretation: dict[str, Any] | None = None,
+    title_template: str | None = None,
+    body_template: str | None = None,
+    interpretation_template: str | None = None,
 ) -> dict[str, Any]:
-    """渲染异动卡片。``revision > 0`` 时使用区分标题并附 AI 解读（22.4.4.1）。"""
+    """渲染异动卡片。``revision > 0`` 时使用区分标题并附 AI 解读（22.4.4.1）。
+
+    三个模板参数均可选（来自 ``notification_templates``）。每个模板独立回退：
+    无模板或变量缺失时使用代码内置文本，保证投递不因模板失败。
+    """
     title = f"{event.symbol} 异动快报"
     if event.revision > 0:
         title = f"{event.symbol} 异动快报（AI 解读已更新）"
+    title = (
+        _try_render(
+            title_template,
+            {"symbol": event.symbol, "revision": event.revision, "severity": event.severity},
+        )
+        or title
+    )
 
     direction = event.direction or "-"
-    body_text = (
-        f"**规则**：{event.rule_id}（{event.rule_version}）\n"
-        f"**方向**：{direction}\n"
-        f"**窗口**：{event.window_start:%Y-%m-%d %H:%M} ~ {event.window_end:%H:%M} UTC\n"
-        f"**检测时间**：{event.detected_at:%Y-%m-%d %H:%M:%S} UTC"
-    )
-    if event.revision_reason:
-        body_text += f"\n**版本说明**：{event.revision_reason}"
+    body_vars = {
+        "symbol": event.symbol,
+        "severity": event.severity,
+        "rule_id": event.rule_id,
+        "rule_version": event.rule_version,
+        "direction": direction,
+        "window_start": f"{event.window_start:%Y-%m-%d %H:%M}",
+        "window_end": f"{event.window_end:%H:%M}",
+        "detected_at": f"{event.detected_at:%Y-%m-%d %H:%M:%S}",
+        "revision_reason": event.revision_reason or "",
+    }
+    body_text = _try_render(body_template, body_vars)
+    if body_text is None:
+        body_text = (
+            f"**规则**：{event.rule_id}（{event.rule_version}）\n"
+            f"**方向**：{direction}\n"
+            f"**窗口**：{event.window_start:%Y-%m-%d %H:%M} ~ {event.window_end:%H:%M} UTC\n"
+            f"**检测时间**：{event.detected_at:%Y-%m-%d %H:%M:%S} UTC"
+        )
+        if event.revision_reason:
+            body_text += f"\n**版本说明**：{event.revision_reason}"
 
     elements: list[dict[str, Any]] = [
         {"tag": "div", "text": {"tag": "lark_md", "content": body_text}},
     ]
     if event.revision > 0:
-        lines = _interpretation_lines(body, interpretation)
-        elements.append({"tag": "div", "text": {"tag": "lark_md", "content": "\n".join(lines)}})
+        # 降级（非 FULL）时一律使用代码文案，避免无占位符的模板误输出"已解读"内容。
+        interp_text = None
+        if body is RevisionBody.FULL:
+            interp_text = _try_render(
+                interpretation_template, _interpretation_vars(body, interpretation)
+            )
+        if interp_text is None:
+            interp_text = "\n".join(_interpretation_lines(body, interpretation))
+        elements.append({"tag": "div", "text": {"tag": "lark_md", "content": interp_text}})
 
     return {
         "msg_type": "interactive",

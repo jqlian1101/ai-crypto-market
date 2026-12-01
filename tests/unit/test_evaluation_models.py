@@ -16,6 +16,15 @@ from aicrypto.infrastructure.database.models.evaluation import (
 )
 
 
+def _check_names(model: type) -> set[str]:
+    """CHECK 约束名。约束挂在 ``Table`` 上，而非 Mapper（``inspect`` 的返回值）。"""
+    from sqlalchemy import CheckConstraint
+
+    return {
+        c.name for c in model.__table__.constraints if isinstance(c, CheckConstraint) and c.name
+    }
+
+
 class TestSignalModel:
     """Signal 表模型测试"""
 
@@ -43,15 +52,13 @@ class TestSignalModel:
 
     def test_signal_indices(self):
         """应含必要索引"""
-        mapper = inspect(Signal)
-        indices = {idx.name for idx in mapper.indexes}
+        indices = {idx.name for idx in Signal.__table__.indexes}
         assert "idx_signals_symbol_published" in indices
         assert "idx_signals_rule_window" in indices
 
     def test_signal_check_constraints(self):
         """应含 market_type 和 direction 的 CHECK 约束"""
-        mapper = inspect(Signal)
-        constraints = {c.name for c in mapper.check_constraints}
+        constraints = _check_names(Signal)
         assert "ck_signals_market_type" in constraints
         assert "ck_signals_direction" in constraints
         assert "ck_signals_confidence_range" in constraints
@@ -71,9 +78,8 @@ class TestPredictionModel:
         assert pk_cols == ["prediction_id"]
 
     def test_prediction_foreign_key(self):
-        """应含指向 analysis_runs 的外键"""
-        mapper = inspect(Prediction)
-        fks = {fk.name for fk in mapper.foreign_keys}
+        """应含指向 analysis_runs 的外键（命名与迁移 0013 一致）"""
+        fks = {c.name for c in Prediction.__table__.foreign_key_constraints}
         assert "fk_predictions_analysis_run" in fks
 
     def test_prediction_columns_exist(self):
@@ -89,15 +95,13 @@ class TestPredictionModel:
 
     def test_prediction_indices(self):
         """应含必要索引"""
-        mapper = inspect(Prediction)
-        indices = {idx.name for idx in mapper.indexes}
+        indices = {idx.name for idx in Prediction.__table__.indexes}
         assert "idx_predictions_symbol_expiry" in indices
         assert "idx_predictions_expired" in indices
 
     def test_prediction_check_constraints(self):
         """应含 direction 和 evaluation_status 的 CHECK 约束"""
-        mapper = inspect(Prediction)
-        constraints = {c.name for c in mapper.check_constraints}
+        constraints = _check_names(Prediction)
         assert "ck_predictions_direction" in constraints
         assert "ck_predictions_eval_status" in constraints
 
@@ -129,14 +133,12 @@ class TestAnomalyEvaluationModel:
 
     def test_anomaly_evaluation_indices(self):
         """应含必要索引"""
-        mapper = inspect(AnomalyEvaluation)
-        indices = {idx.name for idx in mapper.indexes}
+        indices = {idx.name for idx in AnomalyEvaluation.__table__.indexes}
         assert "idx_anomaly_eval_rule_symbol_window" in indices
 
     def test_anomaly_evaluation_check_constraints(self):
         """应含 market_type 和 confidence_level 的 CHECK 约束"""
-        mapper = inspect(AnomalyEvaluation)
-        constraints = {c.name for c in mapper.check_constraints}
+        constraints = _check_names(AnomalyEvaluation)
         assert "ck_anomaly_eval_market_type" in constraints
         assert "ck_anomaly_eval_confidence" in constraints
 
@@ -177,7 +179,7 @@ class TestTablesRelationships:
     """表之间的关系验证"""
 
     def test_prediction_references_analysis_run(self):
-        """Prediction 应引用 AnalysisRun"""
-        mapper = inspect(Prediction)
-        # 检查关系
-        assert hasattr(Prediction, "analysis_run")
+        """Prediction 应通过外键引用 analysis_runs.run_id（关系属性非必需）"""
+        fks = list(Prediction.__table__.foreign_keys)
+        targets = {fk.target_fullname for fk in fks}
+        assert "analysis_runs.run_id" in targets

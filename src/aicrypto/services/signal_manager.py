@@ -15,6 +15,7 @@ from uuid import uuid4
 from sqlalchemy import and_, desc, select
 from sqlalchemy.orm import Session
 
+from aicrypto.common.clock import now as clock_now
 from aicrypto.domain.evaluation.evaluation_spec import (
     REFERENCE_PRICE_MAX_STALENESS_SECONDS,
 )
@@ -79,7 +80,7 @@ class SignalManager:
             ValueError: 无法获取有效基准价时
         """
         if published_at is None:
-            published_at = dt.utcnow()
+            published_at = clock_now()
 
         # 获取基准价 P0：已接收的最新成交价，新鲜度 ≤5s
         reference_price_data = SignalManager._get_reference_price(
@@ -113,10 +114,10 @@ class SignalManager:
             snapshot_id=snapshot_id,
             rule_id=rule_id,
             published_at=published_at,
-            signal_window_start=signal_window_start or dt.utcnow(),
-            signal_window_end=signal_window_end or dt.utcnow(),
-            prediction_window_start=prediction_window_start or dt.utcnow(),
-            prediction_window_end=prediction_window_end or dt.utcnow(),
+            signal_window_start=signal_window_start or clock_now(),
+            signal_window_end=signal_window_end or clock_now(),
+            prediction_window_start=prediction_window_start or clock_now(),
+            prediction_window_end=prediction_window_end or clock_now(),
             symbol=symbol,
             market_type=market_type,
             reference_price=reference_price,
@@ -128,6 +129,9 @@ class SignalManager:
             price_target=price_target,
             price_interval_lower=price_interval_lower,
             price_interval_upper=price_interval_upper,
+            # 模型上为 NOT NULL 且无默认值，必须显式写入
+            created_at=clock_now(),
+            updated_at=clock_now(),
         )
 
         db.add(signal)

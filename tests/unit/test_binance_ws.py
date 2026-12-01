@@ -58,7 +58,7 @@ def test_build_stream_url_separate_hosts_per_market() -> None:
     spot = build_stream_url("SPOT", ["btcusdt@kline_5m"])
     fut = build_stream_url("USDM_FUTURES", ["btcusdt@kline_5m", "ethusdt@kline_5m"])
     assert spot == "wss://stream.binance.com:9443/stream?streams=btcusdt@kline_5m"
-    assert fut.startswith("wss://fstream.binance.com/stream?streams=")
+    assert fut.startswith("wss://fstream.binance.com/market/stream?streams=")
     assert fut.endswith("btcusdt@kline_5m/ethusdt@kline_5m")
 
 

@@ -42,11 +42,15 @@ class TestMetricsGroup:
         assert group.direction_status == SampleSizeStatus.SUFFICIENT
 
     def test_brier_status(self):
-        """Brier 阈值应为 100"""
+        """Brier 的 N_min 为 100；PRD 33.6.2 三级：<100 INSUFFICIENT，[100,200) LOW_CONFIDENCE，≥200 SUFFICIENT"""
         group_low = MetricsGroup(brier_sample_size=50)
         assert group_low.brier_status == SampleSizeStatus.INSUFFICIENT
 
-        group_sufficient = MetricsGroup(brier_sample_size=100)
+        # 100 恰为 N_min：有值但低置信度，不是「充足」
+        group_min = MetricsGroup(brier_sample_size=100)
+        assert group_min.brier_status == SampleSizeStatus.LOW_CONFIDENCE
+
+        group_sufficient = MetricsGroup(brier_sample_size=200)
         assert group_sufficient.brier_status == SampleSizeStatus.SUFFICIENT
 
     def test_should_rank_sufficient(self):

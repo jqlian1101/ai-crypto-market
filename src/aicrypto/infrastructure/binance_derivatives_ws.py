@@ -25,7 +25,8 @@ from aicrypto.infrastructure.binance_rest import EXCHANGE, dec, ms_to_dt
 #: market_type -> 组合流基础地址。衍生品流只在 USDⓈ-M 上存在。
 WS_BASE_URLS: dict[str, str] = {
     "SPOT": "wss://stream.binance.com:9443/stream",
-    "USDM_FUTURES": "wss://fstream.binance.com/stream",
+    # 合约公共流已拆分到 /market 路径；旧 /stream 握手成功但不推送数据（遗留问题 L-08）
+    "USDM_FUTURES": "wss://fstream.binance.com/market/stream",
 }
 
 #: 单连接订阅流数上限，与 K 线采集一致

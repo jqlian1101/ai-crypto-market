@@ -17,7 +17,8 @@ from aicrypto.infrastructure.binance_rest import EXCHANGE, dec, ms_to_dt
 #: market_type -> 组合流基础地址。现货与永续是两套独立连接（29.2.1）。
 WS_BASE_URLS: dict[str, str] = {
     "SPOT": "wss://stream.binance.com:9443/stream",
-    "USDM_FUTURES": "wss://fstream.binance.com/stream",
+    # 合约公共流已拆分到 /market 路径；旧 /stream 握手成功但不推送数据（遗留问题 L-08）
+    "USDM_FUTURES": "wss://fstream.binance.com/market/stream",
 }
 
 #: 单连接订阅流数上限（Binance 限制 1024，留余量）

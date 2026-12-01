@@ -15,6 +15,7 @@ from decimal import Decimal
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
+from aicrypto.common.clock import now as clock_now
 from aicrypto.domain.evaluation.evaluation_spec import (
     DirectionLabel,
     EvaluationSkipReason,
@@ -140,6 +141,24 @@ class PredictionEvaluation:
 # ============================================================================
 
 
+_DB_TO_PREDICTION_DIRECTION: dict[str, PredictionDirection] = {
+    "UP": PredictionDirection.LONG,
+    "DOWN": PredictionDirection.SHORT,
+    "NEUTRAL": PredictionDirection.NEUTRAL,
+}
+
+
+def _to_predicted_direction(direction: str) -> PredictionDirection:
+    """将数据库存储的方向（UP/DOWN/NEUTRAL）映射为评估域的 PredictionDirection。
+
+    数据库 CHECK 约束只允许 UP/DOWN/NEUTRAL，而评估规格使用 LONG/SHORT/NEUTRAL。
+    """
+    try:
+        return _DB_TO_PREDICTION_DIRECTION[direction]
+    except KeyError as exc:
+        raise ValueError(f"unknown prediction direction: {direction!r}") from exc
+
+
 class EvaluationAggregator:
     """预测评估聚合器"""
 
@@ -168,7 +187,7 @@ class EvaluationAggregator:
             PredictionEvaluation 对象
         """
         if as_of is None:
-            as_of = dt.utcnow()
+            as_of = clock_now()
 
         # 创建基础评估对象
         eval_result = PredictionEvaluation(
@@ -225,7 +244,7 @@ class EvaluationAggregator:
             direction_assessment = assess_direction(
                 reference_price=reference_price,
                 endpoint_price=candle.close,
-                predicted_direction=PredictionDirection(prediction.direction),
+                predicted_direction=_to_predicted_direction(prediction.direction),
             )
             eval_result.direction = DirectionMetrics(
                 actual_label=direction_assessment.actual_label,

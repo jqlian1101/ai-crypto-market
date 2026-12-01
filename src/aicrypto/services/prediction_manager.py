@@ -14,6 +14,7 @@ from uuid import uuid4
 from sqlalchemy import and_, select, update
 from sqlalchemy.orm import Session
 
+from aicrypto.common.clock import now as _now
 from aicrypto.infrastructure.database.models.evaluation import Prediction
 from aicrypto.infrastructure.database.models.report import AnalysisRunRecord
 from aicrypto.infrastructure.logging import get_logger
@@ -80,7 +81,7 @@ class PredictionManager:
         if not analysis_run:
             raise ValueError(f"Analysis run {analysis_run_id} not found")
 
-        published_at = analysis_run.finished_at or dt.utcnow()
+        published_at = analysis_run.finished_at or _now()
 
         # 创建预测记录
         prediction = Prediction(
@@ -90,8 +91,8 @@ class PredictionManager:
             published_at=published_at,
             symbol=symbol,
             market_type=market_type,
-            prediction_window_start=prediction_window_start or dt.utcnow(),
-            prediction_window_end=prediction_window_end or dt.utcnow(),
+            prediction_window_start=prediction_window_start or _now(),
+            prediction_window_end=prediction_window_end or _now(),
             direction=direction,
             confidence=confidence,
             probability_up=probability_up,
@@ -100,9 +101,12 @@ class PredictionManager:
             price_target=price_target,
             price_interval_lower=price_interval_lower,
             price_interval_upper=price_interval_upper,
-            expiry_at=expiry_at or dt.utcnow(),
+            expiry_at=expiry_at or _now(),
             is_expired=False,
             evaluation_status="PENDING",
+            # 模型上为 NOT NULL 且无默认值；此前从未有生产调用方，缺失未暴露。
+            created_at=_now(),
+            updated_at=_now(),
         )
 
         db.add(prediction)
@@ -138,7 +142,7 @@ class PredictionManager:
             标记为过期的预测数量
         """
         if as_of is None:
-            as_of = dt.utcnow()
+            as_of = _now()
 
         # 更新所有 expiry_at <= now 且 is_expired=false 的预测
         stmt = (

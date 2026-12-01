@@ -140,7 +140,8 @@ class Prediction(Base):
     """ 预测唯一标识（通常：analysis_run_id + 资产） """
 
     analysis_run_id: Mapped[str] = mapped_column(
-        ForeignKey("analysis_runs.run_id", ondelete="CASCADE"), nullable=False
+        ForeignKey("analysis_runs.run_id", name="fk_predictions_analysis_run", ondelete="CASCADE"),
+        nullable=False,
     )
     """ 所属分析运行ID """
 

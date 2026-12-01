@@ -82,15 +82,26 @@ class TestDirectionAssessment:
         assert result.is_correct is True
 
     def test_return_pct_calculation(self):
-        """应正确计算收益率百分比"""
+        """应正确计算收益率百分比，且超过阈值判为 UP"""
         result = assess_direction(
             reference_price=Decimal("42000.00"),
-            endpoint_price=Decimal("42126.00"),  # +0.30%
+            endpoint_price=Decimal("42126.00"),  # +0.30%，恰好等于阈值
             predicted_direction=PredictionDirection.LONG,
             threshold_pct=Decimal("0.30"),
         )
         # (42126 - 42000) / 42000 = 0.003 = 0.30%
         assert result.return_pct == Decimal("0.30")
+        # PRD 33.3：判定为严格大于 θ（r > θ → UP），等于阈值属于 FLAT
+        assert result.actual_label == DirectionLabel.FLAT
+
+    def test_strictly_above_threshold_is_up(self):
+        """严格超过阈值（+0.31%）才判为 UP。"""
+        result = assess_direction(
+            reference_price=Decimal("42000.00"),
+            endpoint_price=Decimal("42130.20"),  # +0.31%
+            predicted_direction=PredictionDirection.LONG,
+            threshold_pct=Decimal("0.30"),
+        )
         assert result.actual_label == DirectionLabel.UP
 
     def test_custom_threshold(self):

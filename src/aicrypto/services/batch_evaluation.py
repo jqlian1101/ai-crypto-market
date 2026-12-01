@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from aicrypto.common.clock import now as clock_now
 from aicrypto.infrastructure.database.models.evaluation import (
     PredictionEvaluation,
 )
@@ -52,7 +53,7 @@ class BatchEvaluationService:
             }
         """
         if as_of is None:
-            as_of = dt.utcnow()
+            as_of = clock_now()
 
         stats = {
             "marked_expired": 0,
@@ -115,7 +116,7 @@ class BatchEvaluationService:
                         price_error_mape=eval_result.price_error.mape,
                         # 有效性
                         is_valid=True,
-                        created_at=dt.utcnow(),
+                        created_at=clock_now(),
                     )
                     db.add(evaluation_record)
 

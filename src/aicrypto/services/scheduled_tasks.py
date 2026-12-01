@@ -60,7 +60,7 @@ class ScheduledEvaluationTasks:
         logger.info("Starting metrics aggregation task", extra={"window_days": window_days})
 
         try:
-            with session_scope() as db:
+            with session_scope():
                 # TODO: 实现完整的指标聚合逻辑
                 logger.warning("Metrics aggregation task not fully implemented")
                 return {
@@ -92,7 +92,7 @@ class ScheduledNotificationTasks:
         logger.info("Starting notification send task")
 
         try:
-            with session_scope() as db:
+            with session_scope():
                 # TODO: 实现完整的通知投递逻辑
                 logger.warning("Notification send task not fully implemented")
                 return {

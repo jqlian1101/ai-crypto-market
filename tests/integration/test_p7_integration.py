@@ -4,15 +4,17 @@ P7 端到端集成测试：Signal → Prediction → Evaluation → API
 验证完整的评估流程（同步版本）
 """
 
+import os
 from datetime import datetime as dt
 from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from aicrypto.common.clock import now as clock_now
 from aicrypto.infrastructure.database.base import Base
 from aicrypto.infrastructure.database.models.evaluation import (
     Prediction,
@@ -20,6 +22,7 @@ from aicrypto.infrastructure.database.models.evaluation import (
     Signal,
 )
 from aicrypto.infrastructure.database.models.market import MarketCandle
+from aicrypto.infrastructure.database.models.report import AnalysisRunRecord
 from aicrypto.infrastructure.logging import get_logger
 from aicrypto.services.batch_evaluation import BatchEvaluationService
 from aicrypto.services.evaluation_api import EvaluationApiService
@@ -27,25 +30,47 @@ from aicrypto.services.evaluation_api import EvaluationApiService
 logger = get_logger(__name__)
 
 
+def _make_analysis_run(db: Session, created_at: dt) -> str:
+    """创建满足 predictions.analysis_run_id 外键的父 analysis_runs 记录，返回其 run_id。"""
+    run_id = f"run_{uuid4().hex[:12]}"
+    db.add(
+        AnalysisRunRecord(
+            run_id=run_id,
+            analysis_id=f"analysis_{uuid4().hex[:8]}",
+            symbol="BTCUSDT",
+            market_type="SPOT",
+            trigger="MANUAL",
+            created_at=created_at,
+        )
+    )
+    db.flush()
+    return run_id
+
+
 @pytest.fixture
 def test_db():
-    """使用内存数据库的测试 fixture。"""
-    # 创建内存 SQLite 数据库
-    engine = create_engine("sqlite:///:memory:", echo=False)
+    """PostgreSQL 事务回滚 fixture（与 test_analysis_lifecycle 同一范式）。
 
-    # 创建所有表
-    Base.metadata.create_all(engine)
-
-    # 创建 session 工厂
-    SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-
-    # 返回 session
-    db = SessionLocal()
-    yield db
-
-    # 清理
-    db.close()
-    engine.dispose()
+    SQLite 无法渲染 ``agent_versions.tool_allowlist`` 的 ARRAY 列，因此必须用 PG。
+    表结构由 alembic 迁移（head）提供，不 create_all / drop_all；
+    测试在外层事务中执行，结束时整体回滚。
+    """
+    url = os.getenv("ANALYSIS_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("设置 ANALYSIS_TEST_DATABASE_URL 以执行 PostgreSQL 集成测试")
+    engine = create_engine(url)
+    connection = engine.connect()
+    transaction = connection.begin()
+    # join_transaction_mode="create_savepoint"：测试内的 db.commit() 只提交保存点，
+    # 外层事务仍可整体回滚，避免数据残留进共享测试库（否则会与后续运行的主键冲突）。
+    db = Session(connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
+    try:
+        yield db
+    finally:
+        db.close()
+        transaction.rollback()
+        connection.close()
+        engine.dispose()
 
 
 class TestEvaluationEndToEnd:
@@ -73,7 +98,7 @@ class TestEvaluationEndToEnd:
         prediction_id = f"pred_{uuid4().hex[:12]}"
         snapshot_id = f"snap_{uuid4().hex[:12]}"
 
-        now = dt.utcnow()
+        now = clock_now()
         window_start = now - timedelta(hours=1)
         window_end = now
 
@@ -94,10 +119,11 @@ class TestEvaluationEndToEnd:
             reference_price_source="market_trades",
             direction="UP",
             confidence=Decimal("0.75"),
+            # JSON 列不接受 Decimal，持久化时使用 float
             scenario_probabilities={
-                "UP": Decimal("0.6"),
-                "DOWN": Decimal("0.3"),
-                "FLAT": Decimal("0.1"),
+                "UP": 0.6,
+                "DOWN": 0.3,
+                "FLAT": 0.1,
             },
             price_target=Decimal("43000.00"),
             price_interval_lower=Decimal("41500.00"),
@@ -110,7 +136,7 @@ class TestEvaluationEndToEnd:
         # 1b. 创建 Prediction（基于 Signal 的基准价）
         prediction = Prediction(
             prediction_id=prediction_id,
-            analysis_run_id=f"run_{uuid4().hex[:12]}",
+            analysis_run_id=_make_analysis_run(db, now),
             signal_ids=[signal_id],
             published_at=window_start,
             symbol="BTCUSDT",
@@ -168,7 +194,11 @@ class TestEvaluationEndToEnd:
         # ====== 阶段 2：标记预测为过期 ======
         logger.info("Marking predictions as expired...")
         # 直接更新 is_expired 标志
-        db.execute("UPDATE predictions SET is_expired = 1 WHERE expiry_at <= datetime('now')")
+        db.execute(
+            update(Prediction)
+            .where(Prediction.expiry_at <= clock_now())
+            .values(is_expired=True)
+        )
         db.commit()
 
         # ====== 阶段 3：运行批量评估 ======
@@ -276,7 +306,7 @@ class TestEvaluationEndToEnd:
         db = test_db
         logger.info("Testing multiple predictions...")
 
-        now = dt.utcnow()
+        now = clock_now()
         window_start = now - timedelta(hours=2)
         window_end = now - timedelta(hours=1)
 
@@ -307,16 +337,22 @@ class TestEvaluationEndToEnd:
         for i, pred_data in enumerate(predictions_data):
             prediction_id = f"pred_{uuid4().hex[:8]}"
 
+            # 每个预测使用独立窗口：评估引擎按 close_time 取终点 1m K 线，
+            # 同一窗口只能有一根 K 线（market_candles 主键约束），因此错开窗口，
+            # 让每个预测拥有自己的终点行情与收盘价。
+            win_start = window_start + timedelta(hours=i)
+            win_end = window_end + timedelta(hours=i)
+
             # 创建预测
             prediction = Prediction(
                 prediction_id=prediction_id,
-                analysis_run_id=f"run_{uuid4().hex[:8]}",
+                analysis_run_id=_make_analysis_run(db, now),
                 signal_ids=[],
-                published_at=window_start,
+                published_at=win_start,
                 symbol="BTCUSDT",
                 market_type="SPOT",
-                prediction_window_start=window_start,
-                prediction_window_end=window_end,
+                prediction_window_start=win_start,
+                prediction_window_end=win_end,
                 direction=pred_data["direction"],
                 confidence=Decimal("0.75"),
                 probability_up=Decimal("0.33"),
@@ -326,8 +362,8 @@ class TestEvaluationEndToEnd:
                 price_interval_lower=pred_data["reference_price"] - Decimal("1000"),
                 price_interval_upper=pred_data["reference_price"] + Decimal("1000"),
                 reference_price=pred_data["reference_price"],
-                reference_price_at=window_start,
-                expiry_at=window_end,
+                reference_price_at=win_start,
+                expiry_at=win_end,
                 is_expired=False,
                 evaluation_status="PENDING",
                 created_at=now,
@@ -341,8 +377,8 @@ class TestEvaluationEndToEnd:
                 market_type="SPOT",
                 symbol="BTCUSDT",
                 timeframe="1m",
-                open_time=window_end - timedelta(minutes=1),
-                close_time=window_end,
+                open_time=win_end - timedelta(minutes=1),
+                close_time=win_end,
                 open=pred_data["reference_price"],
                 high=max(pred_data["reference_price"], pred_data["close"]),
                 low=min(pred_data["reference_price"], pred_data["close"]),
@@ -352,9 +388,9 @@ class TestEvaluationEndToEnd:
                 trades_count=1000,
                 taker_buy_base_volume=Decimal("50"),
                 taker_buy_quote_volume=Decimal("2100000"),
-                exchange_ts=window_end,
-                received_at=window_end,
-                processed_at=window_end,
+                exchange_ts=win_end,
+                received_at=win_end,
+                processed_at=win_end,
                 is_closed=True,
                 source="REST",
             )
@@ -363,7 +399,7 @@ class TestEvaluationEndToEnd:
         db.commit()
 
         # 标记为过期并评估
-        db.execute("UPDATE predictions SET is_expired = 1")
+        db.execute(update(Prediction).values(is_expired=True))
         db.commit()
 
         stats = BatchEvaluationService.evaluate_batch(db, limit=100, as_of=now)
