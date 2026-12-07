@@ -10,14 +10,14 @@
 
 from datetime import datetime as dt
 from datetime import timedelta
-
-from aicrypto.common.clock import now as clock_now
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from aicrypto.common.clock import now as clock_now
+from aicrypto.common.errors import AICryptoError, ErrorCode
 from aicrypto.infrastructure.database.models.evaluation import (
     AnomalyEvaluation,
     Prediction,
@@ -353,23 +353,29 @@ class EvaluationApiService:
             # 查询准确率平均值
             # direction_is_correct 为 boolean：PostgreSQL 不允许 CAST(bool AS FLOAT)，
             # 用 CASE 显式映射为 1.0/0.0 后取平均（两种方言均合法）。
-            accuracy_stmt = select(
-                func.avg(
-                    case(
-                        (PredictionEvaluation.direction_is_correct.is_(True), 1.0),
-                        else_=0.0,
+            accuracy_stmt = (
+                select(
+                    func.avg(
+                        case(
+                            (PredictionEvaluation.direction_is_correct.is_(True), 1.0),
+                            else_=0.0,
+                        )
                     )
                 )
-            ).where(PredictionEvaluation.is_valid == True)
+                .where(PredictionEvaluation.is_valid.is_(True))
+                .where(PredictionEvaluation.direction_is_correct.is_not(None))
+            )
             result = db.execute(accuracy_stmt)
-            accuracy_avg = (result.scalar() or 0) * 100  # 转换为百分比
+            accuracy_ratio = result.scalar()
+            # 无有效样本时 avg() 返回 NULL，必须保持 None（前端渲染 `—`），不得当成 0
+            accuracy_avg = float(accuracy_ratio) * 100 if accuracy_ratio is not None else None
 
             # 查询 Brier 平均值
             brier_stmt = select(func.avg(PredictionEvaluation.brier_score)).where(
-                PredictionEvaluation.brier_is_valid == True
+                PredictionEvaluation.brier_is_valid.is_(True)
             )
             result = db.execute(brier_stmt)
-            brier_avg = result.scalar() or None
+            brier_avg = result.scalar()
 
             # 最后评估时刻
             last_eval_stmt = select(func.max(PredictionEvaluation.evaluated_at))
@@ -389,8 +395,8 @@ class EvaluationApiService:
                 "total_predictions": total_predictions,
                 "evaluated": evaluated,
                 "pending": pending,
-                "accuracy_avg": float(accuracy_avg) if accuracy_avg else None,
-                "brier_avg": float(brier_avg) if brier_avg else None,
+                "accuracy_avg": accuracy_avg,
+                "brier_avg": float(brier_avg) if brier_avg is not None else None,
                 "last_evaluation_at": last_evaluation_at.isoformat()
                 if isinstance(last_evaluation_at, dt)
                 else None,
@@ -398,11 +404,14 @@ class EvaluationApiService:
             }
 
         except Exception as e:
+            # 过去这里返回 200 + {"status":"error"}，前端会把错误对象当成
+            # 正常的 summary 渲染（读到 undefined 后崩溃）。改为抛标准错误，
+            # 由统一异常处理器返回 31.2 定义的失败响应体。
             logger.error(
                 f"Failed to fetch evaluation summary: {e!s}",
                 exc_info=True,
             )
-            return {
-                "status": "error",
-                "error": str(e),
-            }
+            raise AICryptoError(
+                ErrorCode.COMMON_INTERNAL_ERROR,
+                message="获取评估汇总失败",
+            ) from e
