@@ -14,6 +14,7 @@ export type {
   AccuracyRankingItem,
   BrierTimeseriesPoint,
   RuleEffectivenessItem,
+  HeatmapCell,
   HeatmapData,
 } from "./useEvaluation";
 

@@ -6,20 +6,14 @@
 
 "use client";
 
-import { useEvaluationSummary } from "./useEvaluation";
-import { ResourcePage } from "@/components/common/ResourcePage";
-import { AppShell } from "@/components/common/AppShell";
 import Link from "next/link";
 
-function formatPercentage(value: number | null, decimals = 2): string {
-  if (value === null || isNaN(value)) return "—";
-  return `${(value * 100).toFixed(decimals)}%`;
-}
+import { formatInt, formatNumber, formatPercent, formatRatio } from "@/lib/format";
 
-function formatNumber(value: number | null, decimals = 2): string {
-  if (value === null) return "—";
-  return value.toFixed(decimals);
-}
+import { AppShell } from "@/components/common/AppShell";
+import { ResourcePage } from "@/components/common/ResourcePage";
+
+import { useEvaluationSummary } from "./useEvaluation";
 
 export function EvaluationDashboardView() {
   const query = useEvaluationSummary();
@@ -42,7 +36,9 @@ export function EvaluationDashboardView() {
           {() => {
             const data = query.data!;
             const evaluatedRate =
-              data.total_predictions > 0 ? data.evaluated_predictions / data.total_predictions : 0;
+              (data.total_predictions ?? 0) > 0
+                ? (data.evaluated ?? 0) / (data.total_predictions ?? 0)
+                : 0;
 
             return (
               <div className="space-y-8">
@@ -54,7 +50,7 @@ export function EvaluationDashboardView() {
                     <div className="rounded-lg border border-slate-200 bg-gradient-to-br from-blue-50 to-blue-100 p-6">
                       <p className="text-sm font-medium text-slate-600">总预测数</p>
                       <p className="mt-2 text-3xl font-bold text-blue-900">
-                        {data.total_predictions.toLocaleString()}
+                        {formatInt(data.total_predictions)}
                       </p>
                       <p className="mt-2 text-xs text-blue-700">所有历史预测的总数</p>
                     </div>
@@ -63,10 +59,10 @@ export function EvaluationDashboardView() {
                     <div className="rounded-lg border border-slate-200 bg-gradient-to-br from-green-50 to-green-100 p-6">
                       <p className="text-sm font-medium text-slate-600">已评估数</p>
                       <p className="mt-2 text-3xl font-bold text-green-900">
-                        {data.evaluated_predictions.toLocaleString()}
+                        {formatInt(data.evaluated)}
                       </p>
                       <p className="mt-2 text-xs text-green-700">
-                        {formatPercentage(evaluatedRate, 1)} 已评估
+                        {formatRatio(evaluatedRate, 1)} 已评估
                       </p>
                     </div>
 
@@ -74,7 +70,7 @@ export function EvaluationDashboardView() {
                     <div className="rounded-lg border border-slate-200 bg-gradient-to-br from-yellow-50 to-yellow-100 p-6">
                       <p className="text-sm font-medium text-slate-600">待评估数</p>
                       <p className="mt-2 text-3xl font-bold text-yellow-900">
-                        {data.pending_predictions.toLocaleString()}
+                        {formatInt(data.pending)}
                       </p>
                       <p className="mt-2 text-xs text-yellow-700">等待评估的预测</p>
                     </div>
@@ -91,7 +87,7 @@ export function EvaluationDashboardView() {
                         <div>
                           <p className="text-sm font-medium text-slate-600">平均准确率</p>
                           <p className="mt-2 text-4xl font-bold text-slate-900">
-                            {formatPercentage(data.accuracy_mean, 1)}
+                            {formatPercent(data.accuracy_avg, 1)}
                           </p>
                           <p className="mt-2 text-sm text-slate-500">所有已评估预测的平均准确率</p>
                         </div>
@@ -118,9 +114,9 @@ export function EvaluationDashboardView() {
                         <div>
                           <p className="text-sm font-medium text-slate-600">平均 Brier 分数</p>
                           <p className="mt-2 text-4xl font-bold text-slate-900">
-                            {formatNumber(data.brier_mean, 3)}
+                            {formatNumber(data.brier_avg, 3)}
                           </p>
-                          <p className="mt-2 text-sm text-slate-500">越低越好（范围 0-1）</p>
+                          <p className="mt-2 text-sm text-slate-500">越低越好（范围 0-2）</p>
                         </div>
                         <div className="rounded-full bg-purple-100 p-3">
                           <svg
@@ -145,7 +141,7 @@ export function EvaluationDashboardView() {
                         <div className="mb-2 flex items-center justify-between">
                           <span className="text-sm font-medium text-slate-600">完成度</span>
                           <span className="text-sm font-semibold text-slate-900">
-                            {formatPercentage(evaluatedRate, 0)}
+                            {formatRatio(evaluatedRate, 0)}
                           </span>
                         </div>
                         <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100">
@@ -162,14 +158,12 @@ export function EvaluationDashboardView() {
                       <div className="text-center">
                         <p className="text-sm text-slate-600">已完成</p>
                         <p className="mt-1 text-lg font-semibold text-green-600">
-                          {data.evaluated_predictions}
+                          {data.evaluated}
                         </p>
                       </div>
                       <div className="text-center">
                         <p className="text-sm text-slate-600">待完成</p>
-                        <p className="mt-1 text-lg font-semibold text-yellow-600">
-                          {data.pending_predictions}
-                        </p>
+                        <p className="mt-1 text-lg font-semibold text-yellow-600">{data.pending}</p>
                       </div>
                       <div className="text-center">
                         <p className="text-sm text-slate-600">合计</p>

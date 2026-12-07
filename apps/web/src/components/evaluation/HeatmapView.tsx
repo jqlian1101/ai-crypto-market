@@ -4,11 +4,15 @@
 
 "use client";
 
-import { useAssetHeatmap } from "./useEvaluation";
-import { ResourcePage } from "@/components/common/ResourcePage";
-import { AppShell } from "@/components/common/AppShell";
 import Link from "next/link";
-import type { HeatmapData } from "./useEvaluation";
+import { useMemo } from "react";
+
+import { formatRatio } from "@/lib/format";
+
+import { AppShell } from "@/components/common/AppShell";
+import { ResourcePage } from "@/components/common/ResourcePage";
+
+import { useAssetHeatmap, type HeatmapData } from "./useEvaluation";
 
 function getHeatmapColor(value: number | null): string {
   if (value === null) return "bg-slate-100";
@@ -22,14 +26,48 @@ function getHeatmapColor(value: number | null): string {
 }
 
 function formatValue(value: number | null): string {
-  if (value === null) return "—";
-  return (value * 100).toFixed(0) + "%";
+  return formatRatio(value, 0);
+}
+
+/**
+ * 把后端的长表 `data[{symbol, agent, accuracy}]` 透视成 `symbols × agents` 矩阵。
+ *
+ * 后端不返回矩阵，也不保证 `symbols` / `agents` 存在，因此这里做全量容错。
+ */
+function pivotHeatmap(data: HeatmapData | undefined): {
+  symbols: string[];
+  agents: string[];
+  matrix: Array<Array<number | null>>;
+} {
+  const cells = data?.data ?? [];
+  const symbols =
+    data?.symbols && data.symbols.length > 0
+      ? data.symbols
+      : Array.from(new Set(cells.map((cell) => cell.symbol)));
+  const agents =
+    data?.agents && data.agents.length > 0
+      ? data.agents
+      : Array.from(new Set(cells.map((cell) => cell.agent)));
+
+  const lookup = new Map<string, number | null>();
+  for (const cell of cells) {
+    lookup.set(`${cell.symbol}\u0000${cell.agent}`, cell.accuracy);
+  }
+
+  const matrix = symbols.map((symbol) =>
+    agents.map((agent) => lookup.get(`${symbol}\u0000${agent}`) ?? null),
+  );
+
+  return { symbols, agents, matrix };
 }
 
 export function HeatmapView() {
   const query = useAssetHeatmap({
     windowDays: 7,
   });
+
+  const { symbols, agents, matrix } = useMemo(() => pivotHeatmap(query.data), [query.data]);
+  const hasData = symbols.length > 0 && agents.length > 0;
 
   return (
     <AppShell>
@@ -56,13 +94,10 @@ export function HeatmapView() {
           className="rounded border border-slate-200 bg-white p-4"
         >
           {() => {
-            const data = query.data!;
-            const hasData = data.matrix && data.matrix.length > 0;
-
             return (
               <div className="space-y-6">
                 {/* 热力图 */}
-                {hasData && (
+                {hasData ? (
                   <div className="overflow-x-auto rounded border border-slate-200">
                     <table className="min-w-full border-collapse text-xs">
                       <thead>
@@ -70,7 +105,7 @@ export function HeatmapView() {
                           <th className="sticky left-0 z-10 border-r border-slate-200 bg-slate-50 px-3 py-2 text-left font-medium text-slate-600">
                             资产 \ Agent
                           </th>
-                          {data.agents.map((agent) => (
+                          {agents.map((agent) => (
                             <th
                               key={agent}
                               className="min-w-[80px] border-r border-slate-200 px-3 py-2 text-center font-medium text-slate-600"
@@ -81,27 +116,34 @@ export function HeatmapView() {
                         </tr>
                       </thead>
                       <tbody>
-                        {data.assets.map((asset, assetIdx) => (
-                          <tr key={asset} className="border-b border-slate-100 hover:bg-slate-50">
+                        {symbols.map((symbol, symbolIdx) => (
+                          <tr key={symbol} className="border-b border-slate-100 hover:bg-slate-50">
                             <td className="sticky left-0 z-10 whitespace-nowrap border-r border-slate-200 bg-slate-50 px-3 py-2 font-mono font-medium text-slate-900">
-                              {asset}
+                              {symbol}
                             </td>
-                            {data.matrix[assetIdx]?.map((value, agentIdx) => (
-                              <td
-                                key={`${asset}-${agentIdx}`}
-                                className={`border-r border-slate-200 px-3 py-2 text-center font-mono font-semibold text-white ${getHeatmapColor(
-                                  value,
-                                )} min-w-[80px]`}
-                                title={formatValue(value)}
-                              >
-                                {formatValue(value)}
-                              </td>
-                            ))}
+                            {agents.map((agent, agentIdx) => {
+                              const value = matrix[symbolIdx]?.[agentIdx] ?? null;
+                              return (
+                                <td
+                                  key={`${symbol}-${agent}`}
+                                  className={`border-r border-slate-200 px-3 py-2 text-center font-mono font-semibold ${
+                                    value === null ? "text-slate-400" : "text-white"
+                                  } ${getHeatmapColor(value)} min-w-[80px]`}
+                                  title={formatValue(value)}
+                                >
+                                  {formatValue(value)}
+                                </td>
+                              );
+                            })}
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                ) : (
+                  <p className="py-4 text-sm text-slate-500">
+                    后端尚未返回资产 × Agent 的准确率明细，暂无可视化矩阵。
+                  </p>
                 )}
 
                 {/* 图例 */}

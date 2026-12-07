@@ -6,6 +6,9 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+
+import { formatInt, formatPercent, MISSING_TEXT } from "@/lib/format";
+
 import { useAgents } from "./useAgents";
 import { DataTable } from "@/components/common/DataTable";
 import { ResourcePage } from "@/components/common/ResourcePage";
@@ -44,7 +47,7 @@ export function AgentListView() {
         key: "total_runs",
         header: "总运行数",
         align: "right",
-        render: (row) => row.total_runs.toLocaleString(),
+        render: (row) => formatInt(row.total_runs),
       },
       {
         key: "success_rate",
@@ -52,17 +55,22 @@ export function AgentListView() {
         align: "right",
         render: (row) => (
           <div className="flex items-center gap-2">
-            <span className="font-semibold">{row.success_rate.toFixed(1)}%</span>
+            <span className="font-semibold">{formatPercent(row.success_rate, 1)}</span>
             <div className="h-2 w-20 overflow-hidden rounded-full bg-slate-200">
               <div
                 className={`h-full transition-all ${
-                  row.success_rate >= 90
+                  (row.success_rate ?? 0) >= 90
                     ? "bg-green-500"
-                    : row.success_rate >= 70
+                    : (row.success_rate ?? 0) >= 70
                       ? "bg-yellow-500"
                       : "bg-red-500"
                 }`}
-                style={{ width: `${Math.min(100, row.success_rate)}%` }}
+                style={{
+                  width:
+                    row.success_rate === undefined
+                      ? undefined
+                      : `${Math.min(100, Math.max(0, row.success_rate))}%`,
+                }}
               />
             </div>
           </div>
@@ -72,25 +80,29 @@ export function AgentListView() {
         key: "successful_runs",
         header: "成功运行",
         align: "right",
-        render: (row) => <span className="font-mono text-green-600">+{row.successful_runs}</span>,
+        render: (row) => (
+          <span className="font-mono text-green-600">+{formatInt(row.successful_runs)}</span>
+        ),
       },
       {
         key: "failed_runs",
         header: "失败运行",
         align: "right",
-        render: (row) => <span className="font-mono text-red-600">{row.failed_runs}</span>,
+        render: (row) => (
+          <span className="font-mono text-red-600">{formatInt(row.failed_runs)}</span>
+        ),
       },
       {
         key: "avg_duration_ms",
         header: "平均耗时",
         align: "right",
-        render: (row) => `${row.avg_duration_ms.toLocaleString()}ms`,
+        render: (row) => formatInt(row.avg_duration_ms, { suffix: "ms" }),
       },
       {
         key: "last_run_at",
         header: "最后运行",
         render: (row) =>
-          row.last_run_at ? new Date(row.last_run_at).toLocaleString("zh-CN") : "—",
+          row.last_run_at ? new Date(row.last_run_at).toLocaleString("zh-CN") : MISSING_TEXT,
       },
     ],
     [],

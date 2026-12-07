@@ -8,7 +8,7 @@
 
 "use client";
 
-import Link from "next/link";
+import { formatNumber, formatPercent } from "@/lib/format";
 
 import { AppShell } from "@/components/common/AppShell";
 import { DataTable, type DataTableColumn } from "@/components/common/DataTable";
@@ -23,29 +23,54 @@ import {
   type RuleEffectivenessItem,
 } from "./useEvaluation";
 
-function pct(value: number | null, digits = 1): string {
-  return value === null || Number.isNaN(value) ? "—" : `${(value * 100).toFixed(digits)}%`;
-}
-
 const ACCURACY_COLUMNS: Array<DataTableColumn<AccuracyRankingItem>> = [
+  { key: "rank", header: "#", align: "right" },
   {
-    key: "agent_name",
+    key: "agent_id",
     header: "Agent",
     sticky: true,
-    render: (row) => (
-      <Link href={`/agents/${row.agent_id}`} className="font-medium text-blue-600 hover:underline">
-        {row.agent_name}
-      </Link>
-    ),
+    render: (row) =>
+      row.model_name ? (
+        <span>
+          <span className="font-medium text-slate-900">{row.model_name}</span>
+          <span className="ml-1 font-mono text-xs text-slate-500">{row.agent_id}</span>
+        </span>
+      ) : (
+        <span className="font-mono text-slate-900">{row.agent_id}</span>
+      ),
   },
-  { key: "accuracy", header: "方向准确率", align: "right", render: (row) => pct(row.accuracy) },
-  { key: "total_predictions", header: "样本数", align: "right" },
+  {
+    key: "accuracy_pct",
+    header: "方向准确率",
+    align: "right",
+    // 样本不足时后端给 null（PRD 35.7），必须显示 `—` 而不是 0
+    render: (row) => formatPercent(row.accuracy_pct, 1),
+  },
+  { key: "sample_size", header: "样本数", align: "right" },
+  {
+    key: "can_rank",
+    header: "可排名",
+    align: "right",
+    render: (row) => (row.can_rank ? "是" : "样本不足"),
+  },
 ];
 
 const RULE_COLUMNS: Array<DataTableColumn<RuleEffectivenessItem>> = [
-  { key: "rule_name", header: "规则", sticky: true },
-  { key: "accuracy", header: "有效率", align: "right", render: (row) => pct(row.accuracy) },
-  { key: "total_signals", header: "信号数", align: "right" },
+  { key: "rank", header: "#", align: "right" },
+  { key: "rule_id", header: "规则", sticky: true },
+  {
+    key: "accuracy_pct",
+    header: "有效率",
+    align: "right",
+    render: (row) => formatPercent(row.accuracy_pct, 1),
+  },
+  { key: "triggered_count", header: "信号数", align: "right" },
+  {
+    key: "can_rank",
+    header: "可排名",
+    align: "right",
+    render: (row) => (row.can_rank ? "是" : "样本不足"),
+  },
 ];
 
 export function PerformanceView() {
@@ -71,13 +96,13 @@ export function PerformanceView() {
         >
           {(data) => (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat label="方向准确率" value={pct(data.accuracy_mean)} />
+              <Stat label="方向准确率" value={formatPercent(data.accuracy_avg, 1)} />
+              <Stat label="平均 Brier（越低越好）" value={formatNumber(data.brier_avg, 3)} />
               <Stat
-                label="平均 Brier（越低越好）"
-                value={data.brier_mean === null ? "—" : data.brier_mean.toFixed(3)}
+                label="已评估 / 总预测"
+                value={`${data.evaluated} / ${data.total_predictions}`}
               />
-              <Stat label="已评估 / 总预测" value={`${data.evaluated_predictions} / ${data.total_predictions}`} />
-              <Stat label="待评估" value={String(data.pending_predictions)} />
+              <Stat label="待评估" value={String(data.pending)} />
             </div>
           )}
         </ResourcePage>
@@ -85,12 +110,18 @@ export function PerformanceView() {
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="rounded border border-slate-200 bg-white p-4">
             <h2 className="mb-3 text-sm font-semibold">Agent 方向准确率排行</h2>
-            <ResourcePage query={accuracy} emptyReason="暂无排行数据">
+            <ResourcePage
+              query={accuracy}
+              isEmpty={(rows) => rows.length === 0}
+              emptyReason="暂无排行数据"
+              emptyNextStep="需要至少一条已完成评估的预测。"
+            >
               {(rows) => (
                 <DataTable<AccuracyRankingItem>
                   columns={ACCURACY_COLUMNS}
                   rows={rows}
-                  getRowKey={(row) => row.agent_id}
+                  // 排行按 Agent × 模型分组，agent_id 会重复；rank 才是行唯一键
+                  getRowKey={(row) => `${row.rank}-${row.agent_id}`}
                   caption="Agent 准确率排行"
                 />
               )}
@@ -99,12 +130,18 @@ export function PerformanceView() {
 
           <section className="rounded border border-slate-200 bg-white p-4">
             <h2 className="mb-3 text-sm font-semibold">规则有效性排行</h2>
-            <ResourcePage query={rules} emptyReason="暂无规则排行数据">
+            <ResourcePage
+              query={rules}
+              isEmpty={(rows) => rows.length === 0}
+              emptyReason="暂无规则排行数据"
+              emptyNextStep="需要至少一个评估窗口内的异动规则统计。"
+            >
               {(rows) => (
                 <DataTable<RuleEffectivenessItem>
                   columns={RULE_COLUMNS}
                   rows={rows}
-                  getRowKey={(row) => row.rule_id}
+                  // 规则统计按 规则 × 资产 × 窗口 聚合，rule_id 会重复
+                  getRowKey={(row) => `${row.rank}-${row.rule_id}`}
                   caption="规则有效率排行"
                 />
               )}
@@ -112,7 +149,7 @@ export function PerformanceView() {
           </section>
         </div>
 
-        <section className="rounded border border-dashed border-slate-300 bg-slate-50 p-4 space-y-2">
+        <section className="space-y-2 rounded border border-dashed border-slate-300 bg-slate-50 p-4">
           <h2 className="text-sm font-semibold text-slate-700">尚未接入的评估维度</h2>
           <QualityBanner quality="MISSING" />
           <ul className="list-disc pl-5 text-sm text-slate-600">

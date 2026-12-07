@@ -4,13 +4,15 @@
 
 "use client";
 
-import { useAccuracyRanking } from "./useEvaluation";
-import { DataTable } from "@/components/common/DataTable";
-import { ResourcePage } from "@/components/common/ResourcePage";
-import { AppShell } from "@/components/common/AppShell";
 import Link from "next/link";
-import type { DataTableColumn } from "@/components/common/DataTable";
-import type { AccuracyRankingItem } from "./useEvaluation";
+
+import { formatInt, formatPercent } from "@/lib/format";
+
+import { AppShell } from "@/components/common/AppShell";
+import { DataTable, type DataTableColumn } from "@/components/common/DataTable";
+import { ResourcePage } from "@/components/common/ResourcePage";
+
+import { useAccuracyRanking, type AccuracyRankingItem } from "./useEvaluation";
 
 export function AccuracyChartView() {
   const query = useAccuracyRanking({
@@ -19,52 +21,56 @@ export function AccuracyChartView() {
   });
 
   const columns: Array<DataTableColumn<AccuracyRankingItem>> = [
+    { key: "rank", header: "#", align: "right" },
     {
-      key: "agent_name",
-      header: "Agent 名称",
+      key: "agent_id",
+      header: "Agent",
       sticky: true,
-      render: (row) => (
-        <Link
-          href={`/agents/${row.agent_id}`}
-          className="font-medium text-blue-600 hover:underline"
-        >
-          {row.agent_name}
-        </Link>
-      ),
+      render: (row) =>
+        row.model_name ? (
+          <span>
+            <span className="font-medium text-slate-900">{row.model_name}</span>
+            <span className="ml-1 font-mono text-xs text-slate-500">{row.agent_id}</span>
+          </span>
+        ) : (
+          <span className="font-mono text-slate-900">{row.agent_id}</span>
+        ),
     },
     {
-      key: "accuracy",
+      key: "accuracy_pct",
       header: "准确率",
       align: "right",
       render: (row) => (
-        <div className="flex items-center gap-2">
-          <span className="font-semibold">{(row.accuracy * 100).toFixed(1)}%</span>
-          <div className="h-2 w-20 overflow-hidden rounded-full bg-slate-200">
-            <div
-              className={`h-full transition-all ${
-                row.accuracy >= 0.7
-                  ? "bg-green-500"
-                  : row.accuracy >= 0.5
-                    ? "bg-yellow-500"
-                    : "bg-red-500"
-              }`}
-              style={{ width: `${Math.min(100, row.accuracy * 100)}%` }}
-            />
-          </div>
+        <div className="flex items-center justify-end gap-2">
+          <span className="font-semibold">{formatPercent(row.accuracy_pct, 1)}</span>
+          {row.accuracy_pct !== null ? (
+            <div className="h-2 w-20 overflow-hidden rounded-full bg-slate-200">
+              <div
+                className={`h-full transition-all ${
+                  row.accuracy_pct >= 70
+                    ? "bg-green-500"
+                    : row.accuracy_pct >= 50
+                      ? "bg-yellow-500"
+                      : "bg-red-500"
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, row.accuracy_pct))}%` }}
+              />
+            </div>
+          ) : null}
         </div>
       ),
     },
     {
-      key: "total_predictions",
-      header: "总预测数",
+      key: "sample_size",
+      header: "样本数",
       align: "right",
-      render: (row) => row.total_predictions.toLocaleString(),
+      render: (row) => formatInt(row.sample_size),
     },
     {
-      key: "correct_predictions",
-      header: "正确预测数",
+      key: "can_rank",
+      header: "可排名",
       align: "right",
-      render: (row) => <span className="font-mono text-green-600">+{row.correct_predictions}</span>,
+      render: (row) => (row.can_rank ? "是" : <span className="text-slate-400">样本不足</span>),
     },
   ];
 
@@ -97,7 +103,8 @@ export function AccuracyChartView() {
               <DataTable<AccuracyRankingItem>
                 columns={columns}
                 rows={query.data ?? []}
-                getRowKey={(row) => row.agent_id}
+                // 同一 Agent 可能出现在多行（Agent × 模型分组），用 rank 保证唯一
+                getRowKey={(row) => `${row.rank}-${row.agent_id}`}
                 caption="Agent 准确率排行"
               />
             )}

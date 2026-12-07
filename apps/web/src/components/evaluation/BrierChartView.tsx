@@ -4,14 +4,16 @@
 
 "use client";
 
-import { useState } from "react";
-import { useBrierTimeseries } from "./useEvaluation";
-import { DataTable } from "@/components/common/DataTable";
-import { ResourcePage } from "@/components/common/ResourcePage";
-import { AppShell } from "@/components/common/AppShell";
 import Link from "next/link";
-import type { DataTableColumn } from "@/components/common/DataTable";
-import type { BrierTimeseriesPoint } from "./useEvaluation";
+import { useState } from "react";
+
+import { formatInt, formatNumber } from "@/lib/format";
+
+import { AppShell } from "@/components/common/AppShell";
+import { DataTable, type DataTableColumn } from "@/components/common/DataTable";
+import { ResourcePage } from "@/components/common/ResourcePage";
+
+import { useBrierTimeseries, type BrierTimeseriesPoint } from "./useEvaluation";
 
 export function BrierChartView() {
   // 这里应该从路由参数获取 agentId，但为了演示，我们使用默认值
@@ -22,6 +24,11 @@ export function BrierChartView() {
     intervalHours: 1,
     lookbackDays: 7,
   });
+
+  const points = query.data ?? [];
+  const validBrierScores = points
+    .map((point) => point.brier_score)
+    .filter((score): score is number => typeof score === "number" && Number.isFinite(score));
 
   const columns: Array<DataTableColumn<BrierTimeseriesPoint>> = [
     {
@@ -35,22 +42,24 @@ export function BrierChartView() {
       header: "Brier 分数",
       align: "right",
       render: (row) => (
-        <div className="flex items-center gap-3">
-          <span className="font-mono font-semibold">{row.brier_score.toFixed(4)}</span>
-          <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200">
-            <div
-              className={`h-full transition-all ${
-                row.brier_score <= 0.3
-                  ? "bg-green-500"
-                  : row.brier_score <= 0.5
-                    ? "bg-yellow-500"
-                    : "bg-red-500"
-              }`}
-              style={{
-                width: `${Math.min(100, Math.max(0, (1 - row.brier_score) * 100))}%`,
-              }}
-            />
-          </div>
+        <div className="flex items-center justify-end gap-3">
+          <span className="font-mono font-semibold">{formatNumber(row.brier_score, 4)}</span>
+          {row.brier_score !== null ? (
+            <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200">
+              <div
+                className={`h-full transition-all ${
+                  row.brier_score <= 0.3
+                    ? "bg-green-500"
+                    : row.brier_score <= 0.5
+                      ? "bg-yellow-500"
+                      : "bg-red-500"
+                }`}
+                style={{
+                  width: `${Math.min(100, Math.max(0, (1 - row.brier_score) * 100))}%`,
+                }}
+              />
+            </div>
+          ) : null}
         </div>
       ),
     },
@@ -58,7 +67,7 @@ export function BrierChartView() {
       key: "sample_count",
       header: "样本数",
       align: "right",
-      render: (row) => row.sample_count.toLocaleString(),
+      render: (row) => formatInt(row.sample_count),
     },
   ];
 
@@ -84,7 +93,7 @@ export function BrierChartView() {
         <section className="rounded border border-blue-200 bg-blue-50 p-4">
           <p className="text-sm text-blue-900">
             💡 <strong>提示：</strong>
-            Brier 分数衡量概率预测的准确性，范围为 0-1。0 表示完全准确，1 表示完全错误。
+            Brier 分数衡量概率预测的准确性，三分类口径范围为 0–2。0 表示完全准确，2 表示完全错误。
           </p>
         </section>
 
@@ -98,37 +107,39 @@ export function BrierChartView() {
             {() => (
               <DataTable<BrierTimeseriesPoint>
                 columns={columns}
-                rows={(query.data ?? []).sort(
+                // 复制后再排序：不能就地修改 Query 缓存里的数组
+                rows={[...points].sort(
                   (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
                 )}
-                getRowKey={(row) => row.timestamp}
+                getRowKey={(row) => `${row.agent_id}-${row.timestamp}`}
                 caption="Brier 分数时间序列"
               />
             )}
           </ResourcePage>
         </section>
 
-        {/* 统计信息 */}
-        {query.data && query.data.length > 0 && (
+        {/* 统计信息：只统计有效点，缺失值不得计入均值（PRD 35.5） */}
+        {validBrierScores.length > 0 && (
           <section className="grid gap-4 sm:grid-cols-3">
             <div className="rounded border border-slate-200 bg-white p-4">
               <p className="text-sm text-slate-600">平均 Brier 分数</p>
               <p className="mt-1 font-mono text-lg font-semibold text-slate-900">
-                {(
-                  query.data.reduce((sum, p) => sum + p.brier_score, 0) / query.data.length
-                ).toFixed(4)}
+                {formatNumber(
+                  validBrierScores.reduce((sum, v) => sum + v, 0) / validBrierScores.length,
+                  4,
+                )}
               </p>
             </div>
             <div className="rounded border border-slate-200 bg-white p-4">
               <p className="text-sm text-slate-600">最低 Brier 分数</p>
               <p className="mt-1 font-mono text-lg font-semibold text-green-600">
-                {Math.min(...query.data.map((p) => p.brier_score)).toFixed(4)}
+                {formatNumber(Math.min(...validBrierScores), 4)}
               </p>
             </div>
             <div className="rounded border border-slate-200 bg-white p-4">
               <p className="text-sm text-slate-600">最高 Brier 分数</p>
               <p className="mt-1 font-mono text-lg font-semibold text-red-600">
-                {Math.max(...query.data.map((p) => p.brier_score)).toFixed(4)}
+                {formatNumber(Math.max(...validBrierScores), 4)}
               </p>
             </div>
           </section>
