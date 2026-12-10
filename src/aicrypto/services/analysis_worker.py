@@ -1260,12 +1260,17 @@ def process_one(settings: Settings) -> bool:
             if time.monotonic() - started > settings.LLM_ANALYSIS_TOTAL_BUDGET_SECONDS:
                 raise TimeoutError("分析任务超过总时限")
             published_at = now()
+            report_status = (
+                AnalysisRunStatus.PARTIAL
+                if call_info.get("degraded_reason")
+                else AnalysisRunStatus.COMPLETE
+            )
             create_report(
                 db,
                 run_id=run_id,
                 market_snapshot_id=snapshot["snapshot_id"],
                 content=content,
-                status=AnalysisRunStatus.PARTIAL,
+                status=report_status,
                 now=published_at,
                 versions={
                     "model_id": model_id,
@@ -1287,7 +1292,7 @@ def process_one(settings: Settings) -> bool:
             create_ai_revision(
                 db,
                 run_id=run_id,
-                run_status=AnalysisRunStatus.PARTIAL.value,
+                run_status=report_status.value,
                 degraded_reason=call_info.get("degraded_reason"),
             )
     except Exception as exc:
@@ -1586,12 +1591,17 @@ def process_one_multi(settings: Settings) -> bool:
                 missing_agents=outcome.missing_agents,
             )
             published_at = now()
+            report_status = (
+                AnalysisRunStatus.PARTIAL
+                if outcome.degraded_reason
+                else AnalysisRunStatus.COMPLETE
+            )
             create_report(
                 db,
                 run_id=run_id,
                 market_snapshot_id=snapshot["snapshot_id"],
                 content=content,
-                status=AnalysisRunStatus.PARTIAL,
+                status=report_status,
                 now=published_at,
                 versions={
                     "model_id": master_output.model_id,
@@ -1623,7 +1633,7 @@ def process_one_multi(settings: Settings) -> bool:
             create_ai_revision(
                 db,
                 run_id=run_id,
-                run_status=AnalysisRunStatus.PARTIAL.value,
+                run_status=report_status.value,
                 degraded_reason=outcome.degraded_reason,
             )
     except Exception as exc:

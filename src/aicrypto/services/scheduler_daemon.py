@@ -369,7 +369,9 @@ def _execute_evaluation_batch(job_id: str = "evaluation_batch") -> None:
 
     - 分布式锁保证多实例下只有一个执行；
     - 一次最多评估 100 条已到期预测；
-    - 异常记录但不抛出，保证下一次触发仍执行。
+    - 同一会话内再聚合异动规则表现并幂等写入 ``anomaly_evaluations``；
+    - 异常记录但不抛出，保证下一次触发仍执行（数据库异常不会被静默吞掉，
+      而是带堆栈记录，且由 ``session_scope`` 回滚未提交的写入）。
     """
     from aicrypto.services.batch_evaluation import BatchEvaluationService
     from aicrypto.services.scheduler_lock import DistributedLock
@@ -382,12 +384,16 @@ def _execute_evaluation_batch(job_id: str = "evaluation_batch") -> None:
         try:
             with session_scope(settings) as db:
                 result = BatchEvaluationService.evaluate_batch(db, limit=100)
+                anomaly = BatchEvaluationService.evaluate_anomaly_rules(db)
             logger.info(
                 f"批量评估完成: job_id={job_id} "
                 f"marked_expired={result['marked_expired']} "
                 f"evaluated={result['evaluated']} "
                 f"skipped={result['skipped']} "
-                f"failed={result['failed']}"
+                f"failed={result['failed']} "
+                f"anomaly_groups={anomaly['groups']} "
+                f"anomaly_inserted={anomaly['inserted']} "
+                f"anomaly_updated={anomaly['updated']}"
             )
         except Exception as exc:
             logger.error(f"批量评估失败: job_id={job_id} error={exc}", exc_info=True)

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 
 from redis.asyncio import Redis
@@ -21,12 +22,37 @@ from aicrypto.common.clock import now
 from aicrypto.config.settings import Settings
 from aicrypto.infrastructure.anomaly_state import mark_delivered
 from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent
+from aicrypto.infrastructure.database.models.notification import NotificationPreferences
 from aicrypto.infrastructure.notifications.service import deliver_anomaly
 from aicrypto.infrastructure.quota_state import try_charge
 
 logger = logging.getLogger(__name__)
 
 PENDING_BATCH_LIMIT = 50
+_PREFERENCES_ID = "default"
+
+
+def _parse_quiet_hours(value: str) -> tuple[dt.time, dt.time] | None:
+    try:
+        start_raw, end_raw = value.split("-", 1)
+        start = dt.time.fromisoformat(start_raw)
+        end = dt.time.fromisoformat(end_raw)
+    except (TypeError, ValueError):
+        return None
+    return start, end
+
+
+def _in_quiet_hours(value: str, moment: dt.datetime) -> bool:
+    parsed = _parse_quiet_hours(value)
+    if parsed is None:
+        return False
+    start, end = parsed
+    current = moment.timetz().replace(tzinfo=None)
+    if start == end:
+        return True
+    if start < end:
+        return start <= current < end
+    return current >= start or current < end
 
 
 async def deliver_pending_anomalies(
@@ -40,14 +66,34 @@ async def deliver_pending_anomalies(
     rows = list(
         db.scalars(
             select(AnomalyEvent)
-            .where(AnomalyEvent.notification_status == "PENDING")
+            .where(AnomalyEvent.notification_status.in_(("PENDING", "DEFERRED")))
             .order_by(AnomalyEvent.detected_at.asc(), AnomalyEvent.anomaly_event_id.asc())
             .limit(limit)
         )
     )
+    preferences = (
+        db.get(NotificationPreferences, _PREFERENCES_ID)
+        if hasattr(db, "get")
+        else None
+    )
+    quiet_hours = (
+        preferences.quiet_hours
+        if preferences
+        else getattr(settings, "NOTIFY_QUIET_HOURS", "00:00-07:00")
+    )
+    critical_bypass = (
+        preferences.critical_bypass_quiet
+        if preferences is not None
+        else getattr(settings, "NOTIFY_CRITICAL_BYPASS_QUIET", False)
+    )
 
-    counts = {"SENT": 0, "SUPPRESSED": 0, "FAILED": 0, "DEFERRED": 0}
+    counts = {"SENT": 0, "SUPPRESSED": 0, "FAILED": 0, "DEFERRED": 0, "QUIET": 0}
     for event in rows:
+        if _in_quiet_hours(quiet_hours, now()) and not (
+            event.severity == "CRITICAL" and critical_bypass
+        ):
+            counts["QUIET"] += 1
+            continue
         # 账户级配额（PRD 22.4.4.2）：投递前占用额度；CRITICAL 豁免；超限非 CRITICAL 进入 DEFERRED。
         quota = await try_charge(
             redis,

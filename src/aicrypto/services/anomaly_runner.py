@@ -4,8 +4,11 @@
 
 约束：
 
-- 仅支持 ``local`` 锁（Redis ``SET NX``）。``postgres_advisory`` 尚未实现，显式报错，不静默退化；
-- Redis 状态只在数据库事务提交之后写入，避免「Redis 已标记、事件未入库」导致事件永久丢失；
+- 锁语义统一由 ``scheduler_lock.DistributedLock`` 决定（``SCHEDULER_LOCK_MODE``：
+  ``postgres_advisory`` 或 ``local``）。本模块不再自行实现第二把 Redis 锁，
+  避免同一任务被两套锁语义同时约束；
+- Redis 只承载去重/冷却状态：状态只在数据库事务提交、投递成功之后写入，
+  避免「Redis 已标记、事件未入库」导致事件永久丢失；
 - 不常驻运行：由外部调度（cron / 计划任务）周期调用。
 """
 
@@ -20,10 +23,11 @@ from redis.asyncio import Redis
 from aicrypto.common.clock import now
 from aicrypto.config.anomaly_rules import load_anomaly_rule_config
 from aicrypto.config.market_symbols import resolve_market_symbols
-from aicrypto.config.settings import LockMode, Settings, get_settings
+from aicrypto.config.settings import Settings, get_settings
 from aicrypto.infrastructure import metrics
 from aicrypto.infrastructure.anomaly_state import load_last_fired
 from aicrypto.infrastructure.database.session import session_scope
+from aicrypto.infrastructure.logging import get_logger
 from aicrypto.services.anomaly_analysis import enqueue_critical_analyses
 from aicrypto.services.anomaly_scan import (
     SEED_RULE_IDS,
@@ -34,6 +38,9 @@ from aicrypto.services.anomaly_scan import (
     scan_symbol,
 )
 from aicrypto.services.notification_dispatch import deliver_pending_anomalies
+from aicrypto.services.scheduler_lock import DistributedLock
+
+logger = get_logger(__name__)
 
 LOCK_KEY = "anomaly_scan"
 LOCK_TTL_SECONDS = 120
@@ -66,80 +73,74 @@ async def _run_once_async(symbols: list[str], settings: Settings) -> RunResult:
 
 
 async def _run_with_client(symbols: list[str], settings: Settings, redis: Redis) -> RunResult:
+    """在已持有分布式锁的前提下执行一轮扫描。
+
+    锁由 ``run_anomaly_scan_once`` 通过 ``DistributedLock`` 获取，本函数不再加锁；
+    Redis 客户端只用于去重/冷却状态与投递层。
+    """
     started = time.perf_counter()
     cutoff = now()
 
-    if not await _try_lock(redis, LOCK_KEY, LOCK_TTL_SECONDS):
-        return RunResult(status="SKIPPED_LOCKED")
+    outcomes: list[ScanOutcome] = []
+    rule_config = load_anomaly_rule_config()
+    # 禁用规则以 base.toml 为准（22.2 / 29.2.1）；配置缺失时用兜底常量。
+    disabled_rules = (
+        list(rule_config.disabled_rules)
+        if rule_config.disabled_rules
+        else list(DEFAULT_DISABLED_RULES)
+    )
+    # 阈值来自 base.toml（22.2）：配置化必须真的生效，不能只用硬编码默认值。
+    derivatives_thresholds = load_derivatives_thresholds()
+    for symbol in symbols:
+        # 冷却状态预取：决定本轮是否产生新事件（影响落库量），必须在扫描前读取。
+        cooldown_keys = [f"{symbol}:{rule_id}" for rule_id in SEED_RULE_IDS]
+        last_fired = await load_last_fired(redis, cooldown_keys)
 
-    try:
-        outcomes: list[ScanOutcome] = []
-        rule_config = load_anomaly_rule_config()
-        # 禁用规则以 base.toml 为准（22.2 / 29.2.1）；配置缺失时用兜底常量。
-        disabled_rules = (
-            list(rule_config.disabled_rules)
-            if rule_config.disabled_rules
-            else list(DEFAULT_DISABLED_RULES)
-        )
-        # 阈值来自 base.toml（22.2）：配置化必须真的生效，不能只用硬编码默认值。
-        derivatives_thresholds = load_derivatives_thresholds()
-        for symbol in symbols:
-            # 冷却状态预取：决定本轮是否产生新事件（影响落库量），必须在扫描前读取。
-            cooldown_keys = [f"{symbol}:{rule_id}" for rule_id in SEED_RULE_IDS]
-            last_fired = await load_last_fired(redis, cooldown_keys)
+        # 去重集合在扫描时为空：指纹需由扫描结果生成，无法预取。
+        # 同一 (fingerprint, revision) 的落库由数据库唯一约束兜底；
+        # 「只投递一次」由投递层在发送前检查 Redis 去重键保证。
+        delivered: set[str] = set()
 
-            # 去重集合在扫描时为空：指纹需由扫描结果生成，无法预取。
-            # 同一 (fingerprint, revision) 的落库由数据库唯一约束兜底；
-            # 「只投递一次」由投递层在发送前检查 Redis 去重键保证。
-            delivered: set[str] = set()
-
-            with session_scope(settings) as db:
-                ensure_rule_version(db, now=cutoff)
-                derivatives = load_derivatives_inputs(
-                    db,
-                    symbol=symbol,
-                    cutoff=cutoff,
-                    oi_window_seconds=rule_config.derivatives.oi_window_seconds,
-                    funding_stale_seconds=rule_config.derivatives.funding_stale_seconds,
-                )
-                outcome = scan_symbol(
-                    db,
-                    symbol=symbol,
-                    cutoff=cutoff,
-                    disabled_rules=disabled_rules,
-                    delivered_keys=delivered,
-                    last_fired_at=last_fired,
-                    derivatives=derivatives,
-                    derivatives_thresholds=derivatives_thresholds,
-                    cooldown_critical_seconds=settings.NOTIFY_COOLDOWN_CRITICAL_SECONDS,
-                    cooldown_warn_seconds=settings.NOTIFY_COOLDOWN_WARN_SECONDS,
-                )
-                # PRD 22.6：CRITICAL 新事件与其完整分析入队同事务提交。
-                enqueue_critical_analyses(db, symbol=symbol, events=outcome.new_events, now=cutoff)
-            # 扫描侧只落库，不写去重/冷却 Redis 状态。
-            # 去重与冷却必须在「投递成功」后写入（PRD 22.4.4.1），否则投递失败会吞掉告警。
-            for event in outcome.new_events:
-                metrics.anomaly_events_total.labels(
-                    rule_id=event.rule_id,
-                    severity=event.severity,
-                ).inc()
-            outcomes.append(outcome)
-
-        # 投递在锁内执行：防止两次运行并发投递同一批 PENDING 事件。
         with session_scope(settings) as db:
-            await deliver_pending_anomalies(db, redis, settings=settings)
+            ensure_rule_version(db, now=cutoff)
+            derivatives = load_derivatives_inputs(
+                db,
+                symbol=symbol,
+                cutoff=cutoff,
+                oi_window_seconds=rule_config.derivatives.oi_window_seconds,
+                funding_stale_seconds=rule_config.derivatives.funding_stale_seconds,
+            )
+            outcome = scan_symbol(
+                db,
+                symbol=symbol,
+                cutoff=cutoff,
+                disabled_rules=disabled_rules,
+                delivered_keys=delivered,
+                last_fired_at=last_fired,
+                derivatives=derivatives,
+                derivatives_thresholds=derivatives_thresholds,
+                cooldown_critical_seconds=settings.NOTIFY_COOLDOWN_CRITICAL_SECONDS,
+                cooldown_warn_seconds=settings.NOTIFY_COOLDOWN_WARN_SECONDS,
+            )
+            # PRD 22.6：CRITICAL 新事件与其完整分析入队同事务提交。
+            enqueue_critical_analyses(db, symbol=symbol, events=outcome.new_events, now=cutoff)
+        # 扫描侧只落库，不写去重/冷却 Redis 状态。
+        # 去重与冷却必须在「投递成功」后写入（PRD 22.4.4.1），否则投递失败会吞掉告警。
+        for event in outcome.new_events:
+            metrics.anomaly_events_total.labels(
+                rule_id=event.rule_id,
+                severity=event.severity,
+            ).inc()
+        outcomes.append(outcome)
 
-        elapsed_ms = (time.perf_counter() - started) * 1000
-        metrics.anomaly_scan_duration_ms.observe(elapsed_ms)
-        metrics.anomaly_scan_last_success_timestamp.set(time.time())
-        return RunResult(status="COMPLETE", outcomes=outcomes, duration_ms=elapsed_ms)
-    finally:
-        await redis.delete(f"lock:{LOCK_KEY}")
+    # 投递在锁内执行：防止两次运行并发投递同一批 PENDING 事件。
+    with session_scope(settings) as db:
+        await deliver_pending_anomalies(db, redis, settings=settings)
 
-
-async def _try_lock(redis: Redis, key: str, ttl_seconds: int) -> bool:
-    """与 cache.acquire_lock 同键格式（``lock:{key}``），但使用调用方提供的客户端。"""
-    return bool(await redis.set(f"lock:{key}", "1", nx=True, ex=ttl_seconds))
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    metrics.anomaly_scan_duration_ms.observe(elapsed_ms)
+    metrics.anomaly_scan_last_success_timestamp.set(time.time())
+    return RunResult(status="COMPLETE", outcomes=outcomes, duration_ms=elapsed_ms)
 
 
 def run_anomaly_scan_once(
@@ -148,12 +149,21 @@ def run_anomaly_scan_once(
     """同步入口，供脚本或外部调度调用。
 
     ``symbols`` 缺省时按 32.1 优先级从环境变量 / base.toml 解析（见 ``market_symbols``）。
+
+    锁语义与调度层一致（``DistributedLock``，由 ``SCHEDULER_LOCK_MODE`` 选择
+    ``postgres_advisory`` 或 ``local``）：拿不到锁返回 ``SKIPPED_LOCKED``；
+    无论正常结束还是异常，锁都在上下文退出时释放（advisory 连接随之关闭）。
     """
     cfg = settings or get_settings()
-    if cfg.SCHEDULER_LOCK_MODE != LockMode.LOCAL:
-        raise NotImplementedError("SCHEDULER_LOCK_MODE=postgres_advisory 尚未实现，请设为 local")
     resolved = symbols if symbols is not None else resolve_market_symbols(cfg)
-    return asyncio.run(_run_once_async(resolved, cfg))
+    with DistributedLock(job_id=LOCK_KEY, timeout_seconds=LOCK_TTL_SECONDS, settings=cfg) as lock:
+        if not lock.acquired:
+            return RunResult(status="SKIPPED_LOCKED")
+        try:
+            return asyncio.run(_run_once_async(resolved, cfg))
+        except Exception:
+            logger.exception("anomaly_scan_failed")
+            raise
 
 
 __all__ = ["DEFAULT_DISABLED_RULES", "RunResult", "run_anomaly_scan_once"]

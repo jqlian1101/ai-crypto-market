@@ -71,8 +71,12 @@ class AnalysisReportContent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     summary: str
-    market_bias: str
-    time_horizon: str
+    market_bias: str = Field(
+        description="方向判断，只取 canonical 值：BULLISH / BEARISH / NEUTRAL / UNAVAILABLE"
+    )
+    time_horizon: str = Field(
+        description="结论适用的时间跨度；只填确定值，如 4h / 1d / 24小时，不要区间或模糊描述"
+    )
     dominant_factors: list[str] = Field(default_factory=list)
     timeframe_views: dict[str, str] = Field(default_factory=dict)
     scenarios: list[AnalysisScenario] = Field(default_factory=list)

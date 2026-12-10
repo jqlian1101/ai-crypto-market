@@ -229,16 +229,8 @@ def create_report(
         supersedes_id=None,
         agent_run_ids=agent_run_ids or [],
         versions=versions or {},
-        degraded=status == AnalysisRunStatus.PARTIAL or bool(degraded_reason),
-        degraded_reason=(
-            degraded_reason
-            if degraded_reason
-            else (
-                "仅使用已收盘 K 线，其他数据源尚未接入"
-                if status == AnalysisRunStatus.PARTIAL
-                else None
-            )
-        ),
+        degraded=bool(degraded_reason),
+        degraded_reason=degraded_reason,
         schema_version="1",
         created_at=now,
     )

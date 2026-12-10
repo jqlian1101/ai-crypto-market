@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import uuid
+from collections import Counter
 from decimal import Decimal
 
 import pytest
@@ -30,7 +31,12 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from aicrypto.infrastructure.database.models.analysis import LLMCostRecord, ModelRun
-from aicrypto.services.cost_report import build_cost_report, fetch_cost_rows
+from aicrypto.services.cost_report import (
+    CostRow,
+    build_cost_report,
+    fetch_cost_rows,
+    snapshot_is_priced,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -52,9 +58,17 @@ def db_env():
     try:
         yield session
     finally:
-        session.close()
-        transaction.rollback()
-        engine.dispose()
+        try:
+            session.close()
+        finally:
+            # 回滚独立成一步：即便 session.close() 已把事务隐式回滚，
+            # 也要保证连接一定被归还，不把连接泄漏给后续用例。
+            try:
+                if transaction.is_active:
+                    transaction.rollback()
+            finally:
+                connection.close()
+                engine.dispose()
 
 
 def _insert(
@@ -235,20 +249,101 @@ def test_report_groups_by_model_in_real_db(db_env: Session) -> None:
     assert by_model["cheap-model"].cost_usd == Decimal("0.0010")
 
 
+def _as_utc(value: dt.datetime) -> dt.datetime:
+    """把时间统一成 UTC 感知时间。
+
+    历史行的时间可能来自 ``timestamp``（带时区）或 ``timestamp without time zone``
+    （naive）。naive 值按 **UTC** 解释——库里的时间本来就以 UTC 写入，
+    若按本地时区解释，筛选区间会在时区边界上悄悄错位，漏掉或多算历史行。
+    """
+    if value.tzinfo is None:
+        return value.replace(tzinfo=dt.UTC)
+    return value.astimezone(dt.UTC)
+
+
+def _row_identity(record: LLMCostRecord, prompt_version: str | None, status: str | None) -> tuple:
+    """一条成本行的**必要字段元组**（用于重数，而不是判存在）。
+
+    刻意包含 ``created_at`` 与 token/费用：同一 ``model_run_id`` 可能有多条
+    成本行（重试、多段计费），只用 ID 做集合会**静默漏检**重复记录。
+    """
+    return (
+        _as_utc(record.created_at),
+        record.model_id,
+        record.agent_name,
+        record.tier,
+        prompt_version,
+        status,
+        record.input_tokens,
+        record.output_tokens,
+        Decimal(record.estimated_cost_usd),
+        snapshot_is_priced(record.price_snapshot),
+    )
+
+
+def _cost_row_identity(row: CostRow) -> tuple:
+    """与 :func:`_row_identity` 同形的 ``CostRow`` 元组。"""
+    return (
+        _as_utc(row.created_at),
+        row.model_id,
+        row.agent_name,
+        row.tier,
+        row.prompt_version,
+        row.status,
+        row.input_tokens,
+        row.output_tokens,
+        row.cost_usd,
+        row.priced,
+    )
+
+
 def test_existing_rows_are_readable(db_env: Session) -> None:
     """库里**已有的**真实成本行必须能被正常读取。
 
     这条用例防止「报表只对新写入的数据有效」——
     历史数据才是报表的主要价值。
+
+    **不从 ``CostRow`` 取 ID**：它本来就不带 ID（它是规范化后的展示形态，
+    刻意与库表解耦）。历史行先按**自身时间范围**从库里选出，
+    再用报表实际返回的行按**必要字段元组**重数比对。
     """
-    existing = (
-        db_env.execute(select(LLMCostRecord).order_by(LLMCostRecord.created_at.desc()).limit(5))
-        .scalars()
-        .all()
-    )
-    if not existing:
+    existing_orm = db_env.execute(select(LLMCostRecord)).scalars().all()
+    if not existing_orm:
         pytest.skip("库中没有历史成本行")
-    rows = fetch_cost_rows(db_env, since=SINCE, until=UNTIL)
-    read_ids = {r.model_run_id for r in rows}
-    for record in existing:
-        assert record.model_run_id in read_ids, f"历史成本行没被读到：{record.id}"
+
+    # 历史行的时间范围就是查询区间：既覆盖到它们，又能验证 since/until 过滤。
+    window_since = min(_as_utc(r.created_at) for r in existing_orm)
+    window_until = max(_as_utc(r.created_at) for r in existing_orm)
+    in_window = [r for r in existing_orm if window_since <= _as_utc(r.created_at) <= window_until]
+
+    run_ids = {r.model_run_id for r in in_window}
+    run_info = {
+        run.model_run_id: (run.prompt_version, run.status)
+        for run in db_env.execute(
+            select(ModelRun).where(ModelRun.model_run_id.in_(run_ids))
+        ).scalars()
+    }
+    expected = Counter(
+        _row_identity(record, *run_info.get(record.model_run_id, (None, None)))
+        for record in in_window
+    )
+
+    rows = fetch_cost_rows(db_env, since=window_since, until=window_until)
+    actual = Counter(_cost_row_identity(row) for row in rows)
+
+    missing = expected - actual
+    assert not missing, f"历史成本行没被读到（缺）：{list(missing)[:5]}"
+    # 同一区间内报表不应凭空多出行（重复计数或过滤失效）
+    extra = actual - expected
+    assert not extra, f"报表多出了历史行（重复/越界）：{list(extra)[:5]}"
+
+    # 过滤边界：区间两侧各收窄，历史行必须从结果里消失。
+    if window_since < window_until:
+        narrowed = fetch_cost_rows(
+            db_env, since=window_since + dt.timedelta(microseconds=1), until=window_until
+        )
+        assert len(narrowed) < len(rows), "since 过滤没有生效"
+        narrowed = fetch_cost_rows(
+            db_env, since=window_since, until=window_until - dt.timedelta(microseconds=1)
+        )
+        assert len(narrowed) < len(rows), "until 过滤没有生效"

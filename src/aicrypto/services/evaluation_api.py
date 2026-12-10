@@ -8,8 +8,11 @@
 - 资产表现热力图
 """
 
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, timedelta
 from datetime import datetime as dt
-from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -18,14 +21,197 @@ from sqlalchemy.orm import Session
 
 from aicrypto.common.clock import now as clock_now
 from aicrypto.common.errors import AICryptoError, ErrorCode
+from aicrypto.infrastructure.database.models.analysis import AgentRun
 from aicrypto.infrastructure.database.models.evaluation import (
     AnomalyEvaluation,
     Prediction,
     PredictionEvaluation,
 )
+from aicrypto.infrastructure.database.models.report import (
+    AnalysisReportRecord,
+    AnalysisRunRecord,
+)
 from aicrypto.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
+
+#: 样本量门槛（任务口径）：≥30 可排名，≥10 低置信，其余不足。
+SUFFICIENT_SAMPLE_SIZE = 30
+LOW_CONFIDENCE_SAMPLE_SIZE = 10
+
+#: 缺少派生元数据时的占位值。
+UNKNOWN_METADATA = "unknown"
+
+
+# ============================================================================
+# 纯聚合辅助（不访问数据库，便于单测）
+# ============================================================================
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionEvaluationRow:
+    """一条有效预测评估 + 其派生维度（从 Prediction / AnalysisRun / Report / AgentRun 得到）。"""
+
+    prediction_id: str
+    evaluated_at: dt
+    agent_id: str
+    model_name: str
+    symbol: str | None
+    direction_is_correct: bool | None
+    brier_score: Decimal | None
+    brier_is_valid: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AccuracyGroup:
+    """按 agent 聚合后的准确率分组。"""
+
+    agent_id: str
+    model_name: str
+    correct_count: int
+    sample_size: int
+
+    @property
+    def accuracy_pct(self) -> Decimal | None:
+        if self.sample_size == 0:
+            return None
+        return Decimal(self.correct_count) / Decimal(self.sample_size) * 100
+
+
+@dataclass(frozen=True, slots=True)
+class BrierBucket:
+    """按时间桶聚合后的 Brier 均值。"""
+
+    bucket_start: dt
+    brier_score: Decimal
+    sample_count: int
+
+    @property
+    def is_valid(self) -> bool:
+        return self.sample_count >= 1
+
+
+def derive_agent_metadata(
+    analysis_run_id: str | None,
+    agent_run_ids: Sequence[str] | None,
+    agent_runs: dict[str, tuple[str, str]],
+) -> tuple[str, str]:
+    """从 analysis_run → report.agent_run_ids → AgentRun 派生 ``(agent_id, model_name)``。
+
+    ``agent_runs`` 是 ``run_id -> (agent_name, model_id)`` 的映射。
+    报告中可能记录多个 AgentRun（例如主分析 + 复核），取第一个能解析出的。
+    缺少元数据时退化为 ``(analysis_run_id or 'unknown', 'unknown')``。
+    """
+    for run_id in agent_run_ids or ():
+        resolved = agent_runs.get(run_id)
+        if resolved is not None:
+            agent_name, model_id = resolved
+            return agent_name, model_id
+    return (analysis_run_id or UNKNOWN_METADATA), UNKNOWN_METADATA
+
+
+def sample_status(sample_size: int) -> str:
+    """样本量状态：≥30 SUFFICIENT，≥10 LOW_CONFIDENCE，否则 INSUFFICIENT。"""
+    if sample_size >= SUFFICIENT_SAMPLE_SIZE:
+        return "SUFFICIENT"
+    if sample_size >= LOW_CONFIDENCE_SAMPLE_SIZE:
+        return "LOW_CONFIDENCE"
+    return "INSUFFICIENT"
+
+
+def aggregate_accuracy_by_agent(rows: Iterable[PredictionEvaluationRow]) -> list[AccuracyGroup]:
+    """按 ``agent_id`` 聚合方向准确率，按准确率降序（同率时样本多者优先）。"""
+    counters: dict[str, list[int]] = {}
+    model_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+
+    for row in rows:
+        if row.direction_is_correct is None:
+            continue
+        stats = counters.setdefault(row.agent_id, [0, 0])
+        stats[1] += 1
+        if row.direction_is_correct:
+            stats[0] += 1
+        model_counts[row.agent_id][row.model_name] += 1
+
+    groups = []
+    for agent_id, (correct, total) in counters.items():
+        # 同一 agent 可能对应多个模型：取出现次数最多者，平票按名称排序保证确定性。
+        models = model_counts[agent_id]
+        model_name = min(models, key=lambda name: (-models[name], name))
+        groups.append(
+            AccuracyGroup(
+                agent_id=agent_id,
+                model_name=model_name,
+                correct_count=correct,
+                sample_size=total,
+            )
+        )
+
+    groups.sort(key=lambda g: (-(g.accuracy_pct or Decimal(0)), -g.sample_size, g.agent_id))
+    return groups
+
+
+def floor_time_bucket(moment: dt, interval_hours: int) -> dt:
+    """把时刻向下取整到 ``interval_hours`` 的 UTC 时间桶。"""
+    if interval_hours <= 0:
+        raise ValueError(f"interval_hours must be positive, got {interval_hours}")
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    epoch = dt(1970, 1, 1, tzinfo=UTC)
+    seconds = int((moment.astimezone(UTC) - epoch).total_seconds())
+    bucket_seconds = interval_hours * 3600
+    return epoch + timedelta(seconds=seconds - seconds % bucket_seconds)
+
+
+def aggregate_brier_buckets(
+    rows: Iterable[PredictionEvaluationRow],
+    interval_hours: int,
+) -> list[BrierBucket]:
+    """仅用有效 Brier 样本，按时间桶求均值与计数，按时间升序返回。"""
+    sums: dict[dt, Decimal] = defaultdict(lambda: Decimal(0))
+    counts: dict[dt, int] = defaultdict(int)
+
+    for row in rows:
+        if not row.brier_is_valid or row.brier_score is None:
+            continue
+        bucket = floor_time_bucket(row.evaluated_at, interval_hours)
+        sums[bucket] += Decimal(row.brier_score)
+        counts[bucket] += 1
+
+    buckets = [
+        BrierBucket(
+            bucket_start=bucket,
+            brier_score=sums[bucket] / Decimal(counts[bucket]),
+            sample_count=counts[bucket],
+        )
+        for bucket in sorted(counts)
+    ]
+    return buckets
+
+
+def aggregate_asset_heatmap(rows: Iterable[PredictionEvaluationRow]) -> dict[str, Any]:
+    """按 ``symbol × agent_id`` 聚合有效方向准确率，返回长表结构。"""
+    counters: dict[tuple[str, str], list[int]] = {}
+    for row in rows:
+        if row.symbol is None or row.direction_is_correct is None:
+            continue
+        stats = counters.setdefault((row.symbol, row.agent_id), [0, 0])
+        stats[1] += 1
+        if row.direction_is_correct:
+            stats[0] += 1
+
+    symbols = sorted({symbol for symbol, _ in counters})
+    agents = sorted({agent for _, agent in counters})
+    data = [
+        {
+            "symbol": symbol,
+            "agent": agent,
+            "accuracy": round(correct / total, 6),
+        }
+        for (symbol, agent), (correct, total) in sorted(counters.items())
+        if total
+    ]
+    return {"symbols": symbols, "agents": agents, "data": data}
 
 
 # ============================================================================
@@ -135,23 +321,96 @@ class EvaluationApiService:
     """评估数据 API 服务"""
 
     @staticmethod
+    def _load_prediction_evaluation_rows(
+        db: Session,
+        cutoff_time: dt,
+        agent_id: str | None = None,
+    ) -> list[PredictionEvaluationRow]:
+        """拉取时间窗口内**有效**评估，并派生 agent/model/symbol 维度。
+
+        关联链路：``prediction_evaluations -> predictions -> analysis_runs
+        -> analysis_reports -> agent_runs``。元数据缺失时由
+        :func:`derive_agent_metadata` 退化，不会丢样本。
+        """
+        stmt = (
+            select(
+                PredictionEvaluation.prediction_id,
+                PredictionEvaluation.evaluated_at,
+                PredictionEvaluation.direction_is_correct,
+                PredictionEvaluation.brier_score,
+                PredictionEvaluation.brier_is_valid,
+                Prediction.symbol,
+                Prediction.analysis_run_id,
+                AnalysisReportRecord.agent_run_ids,
+            )
+            .join(Prediction, Prediction.prediction_id == PredictionEvaluation.prediction_id)
+            .outerjoin(
+                AnalysisRunRecord,
+                AnalysisRunRecord.run_id == Prediction.analysis_run_id,
+            )
+            .outerjoin(
+                AnalysisReportRecord,
+                AnalysisReportRecord.analysis_id == AnalysisRunRecord.analysis_id,
+            )
+            .where(PredictionEvaluation.is_valid.is_(True))
+            .where(PredictionEvaluation.evaluated_at >= cutoff_time)
+        )
+
+        raw_rows = db.execute(stmt).all()
+
+        # 收集 agent_run_ids 后一次性查询 AgentRun，避免 N+1。
+        all_run_ids: set[str] = set()
+        for raw in raw_rows:
+            run_ids = raw.agent_run_ids
+            if isinstance(run_ids, list):
+                all_run_ids.update(str(run_id) for run_id in run_ids)
+
+        agent_runs: dict[str, tuple[str, str]] = {}
+        if all_run_ids:
+            agent_stmt = select(AgentRun.run_id, AgentRun.agent_name, AgentRun.model_id).where(
+                AgentRun.run_id.in_(all_run_ids)
+            )
+            for run_id, agent_name, model_id in db.execute(agent_stmt).all():
+                agent_runs[str(run_id)] = (str(agent_name), str(model_id))
+
+        rows: list[PredictionEvaluationRow] = []
+        for raw in raw_rows:
+            resolved_agent_id, model_name = derive_agent_metadata(
+                raw.analysis_run_id, raw.agent_run_ids, agent_runs
+            )
+            if agent_id is not None and resolved_agent_id != agent_id:
+                continue
+            rows.append(
+                PredictionEvaluationRow(
+                    prediction_id=raw.prediction_id,
+                    evaluated_at=raw.evaluated_at,
+                    agent_id=resolved_agent_id,
+                    model_name=model_name,
+                    symbol=raw.symbol,
+                    direction_is_correct=(
+                        None if raw.direction_is_correct is None else bool(raw.direction_is_correct)
+                    ),
+                    brier_score=raw.brier_score,
+                    brier_is_valid=bool(raw.brier_is_valid),
+                )
+            )
+        return rows
+
+    @staticmethod
     def get_prediction_accuracy_ranking(
         db: Session,
         limit: int = 20,
         window_days: int = 7,
     ) -> list[PredictionAccuracyRankItem]:
-        """
-        获取预测准确率排行
+        """获取预测准确率排行。
 
-        按 Agent × 模型分组，计算准确率，按准确率降序排列
+        按 Agent 分组（``analysis_run -> report.agent_run_ids -> AgentRun`` 派生），
+        在评估时间窗口内统计方向准确率，按准确率降序，最多返回 ``limit`` 条。
+        每一项都带样本量状态，样本不足的组也会返回（``can_rank`` 为 False），
+        由前端决定是否展示。
 
-        Args:
-            db: 数据库会话
-            limit: 返回前 N 项
-            window_days: 聚合时间窗口（天）
-
-        Returns:
-            排行列表
+        Raises:
+            AICryptoError: 数据库查询失败（不静默返回空列表）。
         """
         logger.info(
             "Fetching prediction accuracy ranking",
@@ -159,21 +418,39 @@ class EvaluationApiService:
         )
 
         try:
-            # 从 prediction_evaluations 查询评估结果
-            # TODO: 需要先关联 Prediction 表以获取 agent_id 和 model_name
-            # 现在仅返回示例数据
-            logger.warning(
-                "Accuracy ranking API: Need agent_id/model_name fields in Prediction table"
-            )
+            cutoff_time = clock_now() - timedelta(days=window_days)
+            rows = EvaluationApiService._load_prediction_evaluation_rows(db, cutoff_time)
+            groups = aggregate_accuracy_by_agent(rows)[:limit]
 
-            return []
+            items = []
+            for rank, group in enumerate(groups, start=1):
+                status = sample_status(group.sample_size)
+                items.append(
+                    PredictionAccuracyRankItem(
+                        rank=rank,
+                        agent_id=group.agent_id,
+                        model_name=group.model_name,
+                        accuracy_pct=group.accuracy_pct,
+                        sample_size=group.sample_size,
+                        status=status,
+                        can_rank=status == "SUFFICIENT",
+                    )
+                )
 
+            logger.info("Fetched accuracy ranking", extra={"count": len(items)})
+            return items
+
+        except AICryptoError:
+            raise
         except Exception as e:
             logger.error(
                 f"Failed to fetch accuracy ranking: {e!s}",
                 exc_info=True,
             )
-            return []
+            raise AICryptoError(
+                ErrorCode.COMMON_INTERNAL_ERROR,
+                message="获取预测准确率排行失败",
+            ) from e
 
     @staticmethod
     def get_brier_score_timeseries(
@@ -182,19 +459,13 @@ class EvaluationApiService:
         interval_hours: int = 1,
         lookback_days: int = 7,
     ) -> list[BrierScoreTimeSeriesPoint]:
-        """
-        获取 Brier Score 时间序列
+        """获取 Brier Score 时间序列。
 
-        按指定时间间隔聚合，计算平均 Brier Score
+        按 ``agent_id`` 过滤派生元数据，按 ``interval_hours`` 向下取整分桶，
+        每个桶输出有效 Brier 的均值与样本数（样本至少 1 才 ``is_valid``）。
 
-        Args:
-            db: 数据库会话
-            agent_id: Agent ID
-            interval_hours: 时间间隔（小时）
-            lookback_days: 回溯天数
-
-        Returns:
-            时间序列数据
+        Raises:
+            AICryptoError: 数据库查询失败（不静默返回空列表）。
         """
         logger.info(
             "Fetching Brier score timeseries",
@@ -202,16 +473,34 @@ class EvaluationApiService:
         )
 
         try:
-            # TODO: 实现时间序列聚合逻辑
-            logger.warning("Brier timeseries API: Implementation pending")
-            return []
+            cutoff_time = clock_now() - timedelta(days=lookback_days)
+            rows = EvaluationApiService._load_prediction_evaluation_rows(
+                db, cutoff_time, agent_id=agent_id
+            )
+            buckets = aggregate_brier_buckets(rows, interval_hours)
 
+            return [
+                BrierScoreTimeSeriesPoint(
+                    timestamp=bucket.bucket_start,
+                    agent_id=agent_id,
+                    brier_score=bucket.brier_score,
+                    sample_count=bucket.sample_count,
+                    is_valid=bucket.is_valid,
+                )
+                for bucket in buckets
+            ]
+
+        except AICryptoError:
+            raise
         except Exception as e:
             logger.error(
                 f"Failed to fetch Brier timeseries: {e!s}",
                 exc_info=True,
             )
-            return []
+            raise AICryptoError(
+                ErrorCode.COMMON_INTERNAL_ERROR,
+                message="获取 Brier 时间序列失败",
+            ) from e
 
     @staticmethod
     def get_rule_effectiveness_ranking(
@@ -280,39 +569,39 @@ class EvaluationApiService:
         db: Session,
         window_days: int = 7,
     ) -> dict:
-        """
-        获取资产表现热力图数据
+        """获取资产表现热力图数据。
 
-        按资产分组，计算准确率，用于热力图展示
+        按 ``symbol × agent_id`` 聚合有效方向准确率，返回长表::
 
-        Returns:
             {
-                "symbols": ["BTCUSDT", "ETHUSDT", ...],
-                "agents": ["agent_001", "agent_002", ...],
-                "data": [
-                    {"symbol": "BTCUSDT", "agent": "agent_001", "accuracy": 65.5},
-                    ...
-                ]
+                "symbols": ["BTCUSDT", ...],
+                "agents": ["master", ...],
+                "data": [{"symbol": "BTCUSDT", "agent": "master", "accuracy": 0.65}, ...],
             }
+
+        ``accuracy`` 为 0–1 的比率（与前端 ``HeatmapCell`` 契约一致）。
+
+        Raises:
+            AICryptoError: 数据库查询失败（不静默返回空结构）。
         """
         logger.info("Fetching asset performance heatmap", extra={"window_days": window_days})
 
         try:
-            # TODO: 需要关联 Prediction 表获取 symbol 和 agent_id
-            logger.warning("Asset heatmap API: Need agent_id in Prediction table")
+            cutoff_time = clock_now() - timedelta(days=window_days)
+            rows = EvaluationApiService._load_prediction_evaluation_rows(db, cutoff_time)
+            return aggregate_asset_heatmap(rows)
 
-            return {
-                "symbols": [],
-                "agents": [],
-                "data": [],
-            }
-
+        except AICryptoError:
+            raise
         except Exception as e:
             logger.error(
                 f"Failed to fetch asset heatmap: {e!s}",
                 exc_info=True,
             )
-            return {"symbols": [], "agents": [], "data": []}
+            raise AICryptoError(
+                ErrorCode.COMMON_INTERNAL_ERROR,
+                message="获取资产表现热力图失败",
+            ) from e
 
     @staticmethod
     def get_evaluation_summary(db: Session) -> dict[str, Any]:

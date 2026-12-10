@@ -102,6 +102,51 @@ async def _run(
     return counts, marked, session
 
 
+def test_quiet_hours_supports_normal_and_overnight_ranges() -> None:
+    assert dispatch._in_quiet_hours(
+        "09:00-17:00", dt.datetime(2026, 11, 20, 12, 0)
+    )
+    assert not dispatch._in_quiet_hours(
+        "09:00-17:00", dt.datetime(2026, 11, 20, 18, 0)
+    )
+    assert dispatch._in_quiet_hours(
+        "22:00-07:00", dt.datetime(2026, 11, 20, 23, 0)
+    )
+    assert dispatch._in_quiet_hours(
+        "22:00-07:00", dt.datetime(2026, 11, 20, 6, 0)
+    )
+
+
+async def test_deferred_event_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    ev = _event("fp_deferred")
+    ev.notification_status = "DEFERRED"
+    counts, marked, _ = await _run(monkeypatch, [ev], {"fp_deferred": Outcome("SUCCESS")})
+    assert ev.notification_status == "SENT"
+    assert counts["SENT"] == 1
+    assert marked == ["fp_deferred"]
+
+
+async def test_quiet_hours_leaves_event_pending_without_quota_or_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ev = _event("fp_quiet")
+    settings = _settings()
+    settings.NOTIFY_QUIET_HOURS = "00:00-23:59"
+    delivered: list[str] = []
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        delivered.append(event.fingerprint)
+        return Outcome("SUCCESS")
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    counts = await dispatch.deliver_pending_anomalies(
+        FakeSession(_rows=[ev]), object(), settings=settings  # type: ignore[arg-type]
+    )
+    assert ev.notification_status == "PENDING"
+    assert counts["QUIET"] == 1
+    assert delivered == []
+
+
 async def test_success_marks_sent_and_writes_redis(monkeypatch: pytest.MonkeyPatch) -> None:
     ev = _event("fp_ok")
     counts, marked, _ = await _run(monkeypatch, [ev], {"fp_ok": Outcome("SUCCESS")})

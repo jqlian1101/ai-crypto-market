@@ -28,7 +28,12 @@ class AgentOutput(BaseModel):
     prompt_version: str = Field(description="Prompt 版本")
     market_snapshot_id: str = Field(description="所依据的市场快照")
     as_of: dt.datetime = Field(description="数据截止时刻（交易所时间）")
-    time_horizon: str = Field(description="结论适用的时间跨度，如 4h / 1d")
+    time_horizon: str = Field(
+        description=(
+            "结论适用的时间跨度。只填确定值：单个数字+单位，如 4h / 1d / 24小时；"
+            "不要区间（4h-1d）或模糊描述（数小时至1日）"
+        )
+    )
 
     # --- 结论 ---
     summary: str = Field(description="人类可读摘要")

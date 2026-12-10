@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import importlib.util
+import inspect
+from datetime import timedelta
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from aicrypto.config.settings import MarketType
+from aicrypto.services.scheduler_core import ScheduledWindow
 from aicrypto.services.scheduler_daemon import APSchedulerDaemon
+from aicrypto.services.startup_recovery import RecoveryOutcome
 
 
 class TestAnomalyScanRegistration:
@@ -269,6 +277,112 @@ class TestExecuteSchedulerTick:
             mock_tick.return_value = 0
 
             _execute_scheduler_tick("test_job")
+
+
+def _load_run_scheduler():
+    """按路径加载 scripts/run_scheduler.py（scripts/ 不是包）。"""
+    root = Path(__file__).resolve().parents[2]
+    path = root / "scripts" / "run_scheduler.py"
+    spec = importlib.util.spec_from_file_location("run_scheduler_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestRunSchedulerEntry:
+    """回归（9a90a4c）：run_scheduler 必须是同步单次 tick 入口，不能是 async daemon。
+
+    守护进程 ``_run_tick`` 期望 ``main()`` 返回 int；若入口被改成
+    ``async def main``，``_run_tick`` 会拿到 coroutine 而永不执行窗口计算。
+    """
+
+    MOMENT = dt.datetime(2026, 12, 10, 8, 0, tzinfo=dt.UTC)
+
+    def _settings(self):
+        settings = MagicMock()
+        settings.SCHEDULER_ENABLED = True
+        settings.MARKET_SYMBOLS = "BTCUSDT"
+        settings.market_types = [MarketType.SPOT]
+        settings.SCHEDULER_MAX_RETRIES = 2
+        settings.SCHEDULER_RETRY_BASE_DELAY_SECONDS = 30
+        return settings
+
+    def test_main_is_synchronous_entry(self):
+        module = _load_run_scheduler()
+
+        assert not inspect.iscoroutinefunction(module.main)
+        # 入口必须是同步函数，而不是返回 coroutine 的 async def
+        assert inspect.isfunction(module.main)
+
+    def test_main_computes_windows_enqueues_and_reconciles(self):
+        """入口实际调用窗口计算 → 入队 → 对账，而非只返回 0。"""
+        module = _load_run_scheduler()
+        settings = self._settings()
+        window = ScheduledWindow(
+            job_id="analysis_1h",
+            scheduled_at=self.MOMENT - timedelta(hours=1),
+            is_backfill=False,
+        )
+        db = MagicMock()
+
+        with (
+            patch.object(module, "get_settings", return_value=settings),
+            patch.object(module, "now", return_value=self.MOMENT),
+            patch.object(module, "resolve_market_symbols", return_value=["BTCUSDT"]),
+            patch.object(
+                module,
+                "run_startup_recovery",
+                return_value=RecoveryOutcome(attempted=False, degraded=False, exit_code=0),
+            ),
+            patch.object(module, "session_scope") as mock_scope,
+            patch.object(
+                module,
+                "compute_backfill_windows",
+                side_effect=lambda job, **_: (
+                    ([window], []) if job.job_id == "analysis_1h" else ([], [])
+                ),
+            ) as mock_compute,
+            patch.object(module, "_record_dispatch", return_value="jobrun-1"),
+            patch.object(module, "enqueue_analysis") as mock_enqueue,
+            patch(
+                "aicrypto.services.scheduler_reconcile_db.reconcile_running_jobs",
+                return_value={
+                    "reconciled_count": 1,
+                    "timeout_count": 0,
+                    "still_running": 0,
+                },
+            ) as mock_reconcile,
+        ):
+            mock_scope.return_value.__enter__.return_value = db
+            mock_scope.return_value.__exit__.return_value = False
+            db.begin_nested.return_value.__enter__.return_value = db
+            db.begin_nested.return_value.__exit__.return_value = False
+
+            exit_code = module.main()
+
+        assert exit_code == 0
+        # 窗口计算：入队会话中 4 个初始任务各计算一次，外加 _count_due_windows
+        assert mock_compute.call_count == 2 * len(module.INITIAL_JOBS)
+        # 每个窗口 × 标的 × 市场类型入队一次（1 窗口 × 1 标的 × 1 市场）
+        assert mock_enqueue.call_count == 1
+        kwargs = mock_enqueue.call_args.kwargs
+        assert kwargs["symbol"] == "BTCUSDT"
+        assert kwargs["market_type"] == "SPOT"
+        assert kwargs["job_id"] == "analysis_1h"
+        assert kwargs["job_run_id"] == "jobrun-1"
+        # 对账在入队之后执行
+        mock_reconcile.assert_called_once()
+
+    def test_main_returns_zero_when_scheduler_disabled(self, capsys):
+        module = _load_run_scheduler()
+        settings = MagicMock()
+        settings.SCHEDULER_ENABLED = False
+
+        with patch.object(module, "get_settings", return_value=settings):
+            assert module.main() == 0
+
+        assert "scheduler_disabled" in capsys.readouterr().out
 
 
 class TestDaemonShutdown:

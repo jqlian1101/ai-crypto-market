@@ -460,6 +460,16 @@
 - [x] 方向准确率、区间命中率、MFE/MAE 实现端到端流程
       ——`services/evaluation_aggregator.py`、`domain/evaluation/evaluation_spec.py`，
       迁移 `0014_prediction_evaluations`；前端 `/evaluation/{accuracy,brier,rules,heatmap}`
+- [~] 异动规则评估写入（`anomaly_evaluations`）
+      ——`BatchEvaluationService.evaluate_anomaly_rules` 已按 规则 × 资产 × 市场 × UTC 自然日窗口
+      聚合 `anomaly_events` 并幂等 upsert（`evaluation_id` 确定性生成，逐行先查后写），
+      由 `_execute_evaluation_batch` 每轮调用。**尚无「异动后真实方向」判定 helper**，
+      因此 `correct_count=0`、`sample_size=0`、`accuracy=NULL`、`confidence_level=INSUFFICIENT`，
+      `skipped_count=triggered_count`——不虚构准确率。待补：
+      (1) 按 `ANOMALY_EVAL_HORIZONS`（1h/4h）用已收盘 K 线判定异动后方向并回填 `correct_count`；
+      (2) 事件 `direction` 与 `evaluation_spec.assess_direction` 的映射口径；
+      (3) PRD 30.9.3 草案中的 `anomaly_event_id` / `horizon` / `ret_pct` / `reversal` 等列
+          与现有表结构不一致（本表为规则级聚合），需先定稿口径再改迁移。
 - [ ] 内容质量检查（PRD 5.2.1）
 - [ ] 按 Agent、模型、Prompt、市场状态维度分组
       ——（部分已由 `evaluation_aggregator` 的 Agent × 模型 × 资产分组覆盖，Prompt 维度待补）
@@ -484,7 +494,8 @@
 - [ ] `/performance` 评估面板（与 `/evaluation` 功能重叠，待决定是否合并）
 - [ ] `/notifications/prefs` 推送偏好（后端 `/api/v1/notifications/preferences` 已存在）
 - [ ] `/markets/[symbol]` 市场详情，K 线与指标叠加（后端 `/api/v1/market/candles` 已存在）
-- [ ] `/research`、`/experiments`、`/experiments/[id]`（P1）
+- [~] `/research`：已实现相似行情检索工作台、筛选表单、结果表格及完整加载/错误/空状态；后端 `/api/v1/research/similar` 仍待实现
+- [ ] `/experiments`、`/experiments/[id]`（P1）
 - [ ] `/paper`（Phase 7–8，暂缓）
 
 **横向要求**
@@ -548,6 +559,19 @@
       观测手段已就绪：`scripts/report_llm_costs.py` 可持续给出真实成本基线。
 - [ ] 现货信号接入（PRD 18）
 - [ ] 相似行情检索、研究实验工作台（P1）
+
+## 2026-12-10 审计后新增待办
+
+- [x] **修复调度 tick 与 async daemon 入口错配（L-40）**：已恢复同步 `main() -> int` 单次 tick，由 `scheduler_daemon.py` 负责常驻；新增同步入口、禁用开关、窗口计算/入队/对账回归测试，相关 80 项单测及 Ruff 通过。
+- [ ] **调度真实环境验收（L-40）**：在受控环境确认补数、`job_runs`/分析入队与对账结果；本轮仅完成 mock 单测，不等同全链路运行验收。
+- [~] **预测注册闭环（L-40）**：已修复正常单/多 Agent 报告无条件 `PARTIAL` 的状态语义；无真实降级原因时发布为 `COMPLETE`，`create_report` 不再自动注入降级说明。明确单值中文时长、大小写/空白归一和非法 horizon 隔离已完成；区间/含糊方向仍跳过并记录原因。仍需验证真实 worker → prediction → evaluation 链路。
+- [~] **异动扫描锁模式兼容（L-40）**：已去除 `anomaly_runner` 仅允许 local 的错误限制，并统一采用 `DistributedLock` 配置选择 advisory/local；新增 runner 锁占用/异常释放、Redis 生命周期回归，锁/预测/成本组合 74 项通过，调度锁及 scheduler 相关 95 项通过。真实环境异动落库验收仍待执行。
+- [~] **评估链路补齐（L-40）**：实现空返回评估接口、分组聚合和 anomaly evaluation 写入。
+      本轮已完成 anomaly evaluation 写入闭环（见 P7「异动规则评估写入」）；空返回评估接口由并行改动补齐，仍需异动后方向判定口径。
+- [~] **通知治理闭环（L-40）**：已接通 `DEFERRED` 事件重试、`notification_preferences` 用户偏好和 `NOTIFY_QUIET_HOURS` 静默时段；静默时段不扣配额、不改变事件状态，CRITICAL 按偏好可绕过。仍待死信/失败重试策略、三级配额和真实投递验收。
+- [~] **调度补跑/重试、指标埋点、测试隔离与 cost report 断言**：`test_cost_report` 历史行断言已修复并在本地测试库 8 项通过；其余调度真实调用路径、指标及集成测试隔离仍待核实。
+- [ ] **部署入口与数据仓库卫生**：确认 worker/daemon 的运行编排，评估将 30.8MB dump 移出 Git 并确认敏感数据风险。
+- [ ] **重新核实上一轮审计中的前端/CI/指标结论（L-41）**，确认后再改动。
 
 ## 建议执行顺序
 
