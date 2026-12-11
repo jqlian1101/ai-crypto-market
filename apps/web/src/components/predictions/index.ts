@@ -12,7 +12,6 @@ export type {
 } from "./usePredictions";
 
 export { PredictionListView } from "./PredictionListView";
-export type {} from "./PredictionListView";
 
 export { PredictionDetailView } from "./PredictionDetailView";
 export type { PredictionDetailViewProps } from "./PredictionDetailView";

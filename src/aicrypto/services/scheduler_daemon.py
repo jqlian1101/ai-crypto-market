@@ -16,9 +16,9 @@
 
 **关键类**：
 
-- :class:`APSchedulerDaemon`：主控类，建立并维护 APScheduler 实例。
-- :class:`TaskJobStore`：从数据库加载任务定义的 job store。
-- :class:`TaskScheduler`：包装现有的 `run_scheduler.main()` 逻辑。
+- :class:`APSchedulerDaemon`：主控类，建立并维护 APScheduler 实例
+  （``MemoryJobStore`` + 线程池执行器），从 ``scheduled_jobs`` 表加载任务定义，
+  并以 ``scripts/run_scheduler.py`` 的单次 tick 逻辑作为执行体。
 """
 
 from __future__ import annotations

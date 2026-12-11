@@ -93,10 +93,8 @@ TOOLCHAIN_DISTRIBUTIONS = frozenset(
         "pytest",
         "pytest-asyncio",
         "pytest-cov",
-        "freezegun",
         "ruff",
         "mypy",
-        "types-requests",
     }
 )
 

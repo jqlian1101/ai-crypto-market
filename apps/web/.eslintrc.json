@@ -6,5 +6,5 @@
     "no-console": ["warn", { "allow": ["warn", "error"] }],
     "react-hooks/exhaustive-deps": "error"
   },
-  "ignorePatterns": ["node_modules/", ".next/", "src/api/schema.d.ts"]
+  "ignorePatterns": ["node_modules/", ".next/", "src/api/generated/**"]
 }

@@ -3,11 +3,11 @@
 个人自用的加密市场智能与分析平台。后端 FastAPI + PostgreSQL + Redis，前端 Next.js Dashboard。
 完整需求与验收标准见 [`PRD_TDD.md`](PRD_TDD.md)。
 
-当前状态：**Phase 0 底座 + Phase 1 行情采集 + Phase 2 衍生品采集 + Phase 2.5 异动检测已就绪** ——
-配置体系、领域模型、错误码字典、指标埋点、统一响应契约、数据库迁移、
-前端 Dashboard 框架，以及 K 线 / 持仓量 / 资金费率 / 盘口 / 聚合成交的采集链路
-与衍生品异动规则族均可运行。AI 分析的 Prompt 版本化与成本计量已接通；
-多 Agent 拆分、调度层与评估追踪按 PRD 第 20 章的 MVP 定义分阶段落地。
+当前代码覆盖行情与衍生品采集、异动检测、单 / 多 Agent 分析、调度、通知、预测评估与 Dashboard。
+这些模块的存在不等同于生产验收全部通过；当前任务和风险分别见
+[`docs/TODO.md`](docs/TODO.md) 与 [`docs/遗留问题.md`](docs/遗留问题.md)，
+部署前按 [`生产部署检查表`](docs/PRODUCTION_DEPLOYMENT_CHECKLIST.md) 验收。
+完整文档导航见 [`DOC_INDEX.md`](DOC_INDEX.md)，历史交付记录放在 `docs/archive/`。
 
 > **采集进程**（两个，需分别启动）：
 >
@@ -171,6 +171,19 @@ docker compose ps          # 等待两个服务都是 healthy
 
 ### 2. 后端
 
+以下命令使用 macOS / Linux 路径。Windows PowerShell 可先执行：
+
+```powershell
+uv venv --python 3.13 .venv
+uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
+Copy-Item .env.example .env
+# 编辑 .env 后执行迁移和启动
+.\.venv\Scripts\python.exe -m alembic -c migrations/alembic.ini upgrade head
+.\.venv\Scripts\python.exe -m uvicorn aicrypto.api.app:create_app --factory --reload --port 8000
+```
+
+macOS / Linux：
+
 ```bash
 # 首次：创建虚拟环境并安装依赖
 uv venv --python 3.13 .venv
@@ -222,7 +235,7 @@ python -m aicrypto.services.analysis_worker --mode single
 
 ```bash
 cd apps/web
-npm install
+npm ci
 cp .env.example .env.local   # API_PROXY_TARGET 默认即 http://127.0.0.1:8000
 npm run dev
 ```
@@ -347,15 +360,23 @@ AICryptoMarket/
 ├── prompts/                # 分析 Prompt 模板（<agent>/<name>.v<n>.md）
 ├── migrations/              # Alembic
 ├── tests/
-│   ├── unit/                # 纯函数单测
-│   └── contract/            # API 契约测试
-├── docs/
+│   ├── unit/               # 单元测试
+│   ├── contract/           # API 契约测试
+│   ├── integration/        # 集成测试（部分需要 PostgreSQL / Redis）
+│   └── fixtures/           # 回放与测试数据
+├── scripts/                # 独立 CLI 入口与诊断工具
+├── docs/                   # 当前文档与专题参考；README.md 为分类导航
+│   ├── archive/            # 历史阶段报告，不代表当前验收状态
+│   └── experiments/        # 实验报告与对应数据
 ├── docker-compose.yml
 └── .env.example
 ```
 
 > 目录结构对齐 PRD 第 19 章的**职责划分**（路径不照搬 PRD：后端采用 `src/` 布局）。
-> `agents/`、`prompts/`、`skills/`、`tools/` 等在对应业务落地时填充。
+> 前端组件按业务域放在 `apps/web/src/components/`；异动组件统一放在 `anomalies/`，
+> 通知与任务运维组件统一放在 `system/`。`apps/web/src/api/generated/` 为生成契约，不手工清理。
+> 清理代码时同时核对源码、测试、路由约定、CLI、CI 和文档引用；barrel 导出本身不证明组件在使用。
+> 不删除数据库迁移、回放数据或仅因未被 import 就判定独立运维脚本无用。
 >
 > **依赖方向**：`api` → `services` → `domain` ← `infrastructure`。
 > `domain/` 不导入 SQLAlchemy 或 Redis；ORM 模型统一放在
@@ -467,7 +488,7 @@ npm run generate:api
 | 前端 401 | 令牌未保存，去 `/auth/verify` 页粘贴 `.env` 里的 `AUTH_TOKEN` |
 | pip 安装超时 | 走镜像：`pip install -i https://mirrors.aliyun.com/pypi/simple/` |
 | docker pull 超时 | 镜像加 `docker.m.daocloud.io/library/` 前缀 |
-| 前端 `tsc` 报类型错 | 先启动后端再跑 `npm run generate:api` 重新生成 `schema.d.ts` |
+| 前端 `tsc` 报契约类型错 | 在根目录运行 `python scripts/export_openapi.py`，再在 `apps/web` 运行 `npm run generate:api`；其他类型错误应按报错定位 |
 
 ---
 

@@ -43,15 +43,12 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-cov>=6.0",
-    "freezegun>=1.5",
     "ruff>=0.8",
     "mypy>=1.13",
     # 注意：**不要**装 types-redis。redis-py 自 4.2 起就自带 `py.typed`，
     # 而 types-redis 的存根是 2024-10 的旧快照，缺少 `aclose()`，
     # 会**遮蔽** redis 自带的类型 —— mypy 会报
     # `"Redis[Any]" has no attribute "aclose"`。
-    "types-requests>=2.32",
-    "alembic>=1.14",
 ]
 # 注（L-30）：原 `[postgres]` extra（asyncpg / greenlet）已删除——
 # 后端用同步 psycopg3，异步驱动从未被使用。

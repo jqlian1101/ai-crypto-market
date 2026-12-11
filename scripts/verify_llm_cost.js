@@ -1,6 +1,7 @@
 /**
  * LLM 成本模型自洽性验证与重算（Node.js）。
- * 基准来自 DATA_AND_COST_ANALYSIS.md §4.1.2，并做如下还原：
+ * 仅用于文档情景测算；内置价格与调用量是假设，不代表当前配置或实际账单。
+ * 基准来自 LLM_COST_AND_OPTIMIZATION.md §4.1.2，并做如下还原：
  *   异动触发的 25,000 in / 6,000 out 是「LIGHT + STANDARD 合计」，需按分档汇总拆分。
  * 所有优化项的效果在此脚本中显式建模，避免文档里出现手算漂移。
  */
@@ -55,7 +56,7 @@ const m = (v) => (v / 1e6).toFixed(3) + ' M';
 const pc = (v) => (v >= 0 ? '+' : '') + f(v, 1) + '%';
 
 console.log('='.repeat(76));
-console.log('A. 基准自洽性检查（单资产/天，对齐 DATA_AND_COST_ANALYSIS §4.1.2）');
+console.log('A. 基准自洽性检查（单资产/天，对齐 LLM_COST_AND_OPTIMIZATION §4.1.2）');
 console.log('='.repeat(76));
 const doc = { LIGHT: [1279250, 328950], STANDARD: [784250, 176250], DEEP: [24300, 4850] };
 const [, li, lo] = sumTier(BASE, LIGHT_KEYS);

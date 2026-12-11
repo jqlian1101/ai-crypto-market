@@ -4,7 +4,6 @@
  * 提供预测列表的查询和过滤功能。
  */
 
-import { useCallback, useState } from "react";
 import { usePollingQuery } from "@/api/queries";
 import type { UseQueryResult } from "@tanstack/react-query";
 

@@ -10,8 +10,6 @@
  * 3. 结果为空时给出可解释的原因。
  */
 
-export type ResearchEmptyState = "EMPTY";
-
 export interface ResearchMatch {
   id: string;
   symbol: string;
@@ -162,11 +160,6 @@ export function parseResearchPayload(raw: unknown): ResearchPayload {
     candles_considered: asNumber(record.candles_considered) ?? undefined,
     windows_evaluated: asNumber(record.windows_evaluated) ?? undefined,
   };
-}
-
-/** 空结果的统一状态（六态中的 EMPTY）。 */
-export function emptyStateOf(): ResearchEmptyState {
-  return "EMPTY";
 }
 
 export function emptyReasonOf(payload: ResearchPayload): string {

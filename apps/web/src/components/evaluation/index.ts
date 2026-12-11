@@ -24,4 +24,3 @@ export { AccuracyChartView } from "./AccuracyChartView";
 export { RulesChartView } from "./RulesChartView";
 export { BrierChartView } from "./BrierChartView";
 export { HeatmapView } from "./HeatmapView";
-export { EvaluationPanel } from "./EvaluationPanel";

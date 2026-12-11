@@ -1,5 +1,7 @@
 # 🏆 AICryptoMarket P7 完整项目总结
 
+> **历史归档**：本文是历史阶段快照，不代表当前验收或生产状态。当前问题见 [`../遗留问题.md`](../遗留问题.md)，当前部署见 [`../PRODUCTION_DEPLOYMENT_CHECKLIST.md`](../PRODUCTION_DEPLOYMENT_CHECKLIST.md)。
+
 **项目名称**：AI Crypto Market - 评估与追踪系统 (Phase 7)  
 **完成时间**：2026-11-29 09:50 AM UTC+8  
 **总工时**：~48 小时不间断开发  
@@ -494,4 +496,3 @@ Docstring：100% ✅
 **项目评分**：⭐⭐⭐⭐⭐ (5/5)  
 **生产就绪度**：✅ **90+/100**  
 **建议状态**：✅ **GO**
-

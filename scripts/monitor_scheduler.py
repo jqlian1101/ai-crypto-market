@@ -3,21 +3,28 @@
 
 监控评估系统运行状态、任务执行情况、关键指标
 用于 48h 验收期间的监控
+
+使用同步 SQLAlchemy 会话（``session_scope``），与后端栈一致；
+监控结束后显式释放连接池。
 """
 
-import asyncio
-from datetime import datetime as dt
+from __future__ import annotations
+
+import argparse
+import sys
+import time
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import Float, func, select
 
+from aicrypto.common.clock import now
+from aicrypto.config.settings import Settings, get_settings
 from aicrypto.infrastructure.database.models.evaluation import (
     Prediction,
     PredictionEvaluation,
 )
+from aicrypto.infrastructure.database.session import get_engine, session_scope
 from aicrypto.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -26,21 +33,10 @@ logger = get_logger(__name__)
 class SchedulerMonitor:
     """调度器监控"""
 
-    def __init__(self, database_url: str):
-        self.database_url = database_url
-        self.engine = None
-        self.session_maker = None
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
 
-    async def initialize(self):
-        """初始化数据库连接"""
-        self.engine = create_async_engine(self.database_url, echo=False)
-        self.session_maker = sessionmaker(
-            self.engine,
-            class_=AsyncSession,
-            expire_on_commit=False,
-        )
-
-    async def get_metrics(self) -> dict[str, Any]:
+    def get_metrics(self) -> dict[str, Any]:
         """
         获取关键指标
 
@@ -62,52 +58,56 @@ class SchedulerMonitor:
                     "brier_avg": float,
                 },
                 "performance": {
-                    "avg_latency_ms": float,
                     "success_rate_pct": float,
                 },
             }
         """
-        async with self.session_maker() as db:
-            timestamp = dt.utcnow()
+        with session_scope(self.settings) as db:
+            timestamp = now()
 
             # 预测统计
-            total_pred_stmt = select(func.count(Prediction.prediction_id))
-            result = await db.execute(total_pred_stmt)
-            total_predictions = result.scalar() or 0
+            total_predictions = db.scalar(select(func.count(Prediction.prediction_id))) or 0
 
             # 按状态统计
-            status_stmt = select(
-                Prediction.evaluation_status,
-                func.count(Prediction.prediction_id).label("count"),
-            ).group_by(Prediction.evaluation_status)
-            result = await db.execute(status_stmt)
-            status_counts = {row[0]: row[1] for row in result.all()}
+            status_counts = {
+                row[0]: row[1]
+                for row in db.execute(
+                    select(
+                        Prediction.evaluation_status,
+                        func.count(Prediction.prediction_id).label("count"),
+                    ).group_by(Prediction.evaluation_status)
+                ).all()
+            }
 
             # 评估统计
-            total_evals_stmt = select(func.count(PredictionEvaluation.evaluation_id))
-            result = await db.execute(total_evals_stmt)
-            total_evaluations = result.scalar() or 0
+            total_evaluations = (
+                db.scalar(select(func.count(PredictionEvaluation.evaluation_id))) or 0
+            )
 
             # 有效评估
-            valid_evals_stmt = select(func.count(PredictionEvaluation.evaluation_id)).where(
-                PredictionEvaluation.is_valid == True
+            valid_evaluations = (
+                db.scalar(
+                    select(func.count(PredictionEvaluation.evaluation_id)).where(
+                        PredictionEvaluation.is_valid.is_(True)
+                    )
+                )
+                or 0
             )
-            result = await db.execute(valid_evals_stmt)
-            valid_evaluations = result.scalar() or 0
 
             # 准确率
-            accuracy_stmt = select(
-                func.avg(PredictionEvaluation.direction_is_correct.cast(float))
-            ).where(PredictionEvaluation.is_valid == True)
-            result = await db.execute(accuracy_stmt)
-            accuracy_pct = (result.scalar() or 0) * 100
+            accuracy_avg = db.scalar(
+                select(func.avg(PredictionEvaluation.direction_is_correct.cast(Float))).where(
+                    PredictionEvaluation.is_valid.is_(True)
+                )
+            )
+            accuracy_pct = (accuracy_avg or 0) * 100
 
             # Brier 平均值
-            brier_stmt = select(func.avg(PredictionEvaluation.brier_score)).where(
-                PredictionEvaluation.brier_is_valid == True
+            brier_avg = db.scalar(
+                select(func.avg(PredictionEvaluation.brier_score)).where(
+                    PredictionEvaluation.brier_is_valid.is_(True)
+                )
             )
-            result = await db.execute(brier_stmt)
-            brier_avg = result.scalar()
 
             # 成功率（已完成 / 总数）
             success_rate = (
@@ -129,15 +129,15 @@ class SchedulerMonitor:
                 "evaluations": {
                     "total": total_evaluations,
                     "valid": valid_evaluations,
-                    "accuracy_pct": float(accuracy_pct) if accuracy_pct else None,
-                    "brier_avg": float(brier_avg) if brier_avg else None,
+                    "accuracy_pct": float(accuracy_pct) if accuracy_avg is not None else None,
+                    "brier_avg": float(brier_avg) if brier_avg is not None else None,
                 },
                 "performance": {
                     "success_rate_pct": float(success_rate),
                 },
             }
 
-    async def monitor_loop(self, interval_seconds: int = 60, duration_hours: int = 48):
+    def monitor_loop(self, interval_seconds: int = 60, duration_hours: int = 48) -> dict[str, Any]:
         """
         持续监控
 
@@ -145,60 +145,53 @@ class SchedulerMonitor:
             interval_seconds: 检查间隔（秒）
             duration_hours: 监控总时长（小时）
         """
-        await self.initialize()
+        if interval_seconds <= 0 or duration_hours <= 0:
+            raise ValueError("interval_seconds and duration_hours must be positive")
 
         logger.info(
             "Starting scheduler monitor",
-            extra={
-                "interval_seconds": interval_seconds,
-                "duration_hours": duration_hours,
-            },
+            interval_seconds=interval_seconds,
+            duration_hours=duration_hours,
         )
 
-        start_time = dt.utcnow()
-        end_time = start_time + timedelta(hours=duration_hours)
-
+        end_time = now() + timedelta(hours=duration_hours)
         metrics_history: list[dict[str, Any]] = []
 
         try:
-            while dt.utcnow() < end_time:
+            while now() < end_time:
                 try:
-                    metrics = await self.get_metrics()
+                    metrics = self.get_metrics()
                     metrics_history.append(metrics)
 
                     logger.info(
                         "Scheduler metrics",
-                        extra={
-                            "predictions_total": metrics["predictions"]["total"],
-                            "predictions_completed": metrics["predictions"]["completed"],
-                            "evaluations_total": metrics["evaluations"]["total"],
-                            "accuracy_pct": metrics["evaluations"]["accuracy_pct"],
-                            "success_rate_pct": metrics["performance"]["success_rate_pct"],
-                        },
+                        predictions_total=metrics["predictions"]["total"],
+                        predictions_completed=metrics["predictions"]["completed"],
+                        evaluations_total=metrics["evaluations"]["total"],
+                        accuracy_pct=metrics["evaluations"]["accuracy_pct"],
+                        success_rate_pct=metrics["performance"]["success_rate_pct"],
                     )
 
                     # 检查告警条件
                     if metrics["performance"]["success_rate_pct"] < 90:
                         logger.warning(
                             "Low success rate detected",
-                            extra={
-                                "success_rate_pct": metrics["performance"]["success_rate_pct"],
-                            },
+                            success_rate_pct=metrics["performance"]["success_rate_pct"],
                         )
 
                 except Exception as e:
                     logger.error(f"Error collecting metrics: {e!s}", exc_info=True)
 
                 # 等待下一个检查周期
-                await asyncio.sleep(interval_seconds)
+                time.sleep(interval_seconds)
 
             # 监控完成，生成报告
             logger.info("Monitor period complete")
             return self._generate_report(metrics_history)
 
         finally:
-            if self.engine:
-                await self.engine.dispose()
+            # 释放连接池，确保进程结束时不留悬挂连接
+            get_engine().dispose()
 
     def _generate_report(self, metrics_history: list[dict[str, Any]]) -> dict[str, Any]:
         """
@@ -259,23 +252,21 @@ class SchedulerMonitor:
         return report
 
 
-async def main(database_url: str, interval_seconds: int = 60, duration_hours: int = 48):
+def main(database_url: str, interval_seconds: int = 60, duration_hours: int = 48) -> dict[str, Any]:
     """
     主函数
 
     Args:
-        database_url: 数据库 URL
+        database_url: 数据库 URL（由调用方从环境变量读取）
         interval_seconds: 检查间隔
         duration_hours: 监控时长
     """
-    monitor = SchedulerMonitor(database_url)
-    report = await monitor.monitor_loop(interval_seconds, duration_hours)
-    return report
+    monitor = SchedulerMonitor()
+    return monitor.monitor_loop(interval_seconds, duration_hours)
 
 
 if __name__ == "__main__":
     import os
-    import sys
 
     database_url = os.getenv("DATABASE_URL", "")
     if not database_url:
@@ -283,7 +274,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     try:
-        report = asyncio.run(main(database_url))
+        report = main(database_url)
         print(f"\nMonitor Report:\n{report}")
     except Exception as e:
         logger.error(f"Fatal error: {e!s}", exc_info=True)

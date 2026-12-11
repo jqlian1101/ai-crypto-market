@@ -18,7 +18,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "html"],
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/api/schema.d.ts", "src/**/*.test.{ts,tsx}"],
+      exclude: ["src/api/generated/**", "src/**/*.test.{ts,tsx}"],
     },
   },
 });

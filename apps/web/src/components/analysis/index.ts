@@ -3,5 +3,3 @@
  */
 
 export { EvidenceBlock } from "./EvidenceBlock";
-export { AnalysisProgress } from "./AnalysisProgress";
-export { PredictionOverlay } from "./PredictionOverlay";

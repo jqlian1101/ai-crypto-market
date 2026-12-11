@@ -7,7 +7,6 @@
 export { StateBoundary } from "./StateBoundary";
 export { QualityBanner } from "./QualityBanner";
 export { SampleSizeBadge } from "./SampleSizeBadge";
-export { ConfidenceMeter } from "./ConfidenceMeter";
 export { EmptyState } from "./EmptyState";
 export { ErrorState } from "./ErrorState";
 export { DataTable } from "./DataTable";

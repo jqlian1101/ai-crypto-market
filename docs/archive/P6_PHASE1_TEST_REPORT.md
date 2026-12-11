@@ -1,5 +1,7 @@
 # P6-Phase1 验证与测试报告
 
+> **历史归档**：本文是历史阶段快照，不代表当前验收或生产状态。当前问题见 [`../遗留问题.md`](../遗留问题.md)，当前部署见 [`../PRODUCTION_DEPLOYMENT_CHECKLIST.md`](../PRODUCTION_DEPLOYMENT_CHECKLIST.md)。
+
 **测试日期**：2026-11-28
 **状态**：✅ **ALL PASSED** (25/25 单元测试通过)
 

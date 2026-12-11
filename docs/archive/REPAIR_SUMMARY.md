@@ -1,5 +1,7 @@
 # 🎉 P7 + 前端路由完整修复 - 总体总结
 
+> **历史归档**：本文是历史阶段快照，不代表当前验收或生产状态。当前问题见 [`../遗留问题.md`](../遗留问题.md)，当前部署见 [`../PRODUCTION_DEPLOYMENT_CHECKLIST.md`](../PRODUCTION_DEPLOYMENT_CHECKLIST.md)。
+
 ## 修复概览
 
 这次修复解决了项目中最严重的问题：**P7 评估层无法运行 + 前端占位页无数据**。
@@ -272,4 +274,3 @@ agents.py          → /api/v1/agents*               (2 个端点)
 - `CHANGES_ROUTES_COMPLETE.md` — 路由创建详细过程
 - `API_ENDPOINTS_REFERENCE.md` — API 快速参考
 - 本文件 — 完整总结
-

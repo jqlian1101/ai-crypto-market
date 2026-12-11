@@ -1,5 +1,7 @@
 # P6-Phase2 实现计划 - 重试机制与 MISSED 窗口
 
+> **历史归档**：本文是历史阶段快照，不代表当前验收或生产状态。当前问题见 [`../遗留问题.md`](../遗留问题.md)，当前部署见 [`../PRODUCTION_DEPLOYMENT_CHECKLIST.md`](../PRODUCTION_DEPLOYMENT_CHECKLIST.md)。
+
 **开始时间**：2026-11-28
 **目标完成**：2026-11-30
 **优先级**：⭐⭐⭐（高）

@@ -23,9 +23,6 @@ export type {
   VolatilityState,
 } from "./schema";
 
-/** 页面状态六态（PRD 35.4）。 */
-export type ViewState = "LOADING" | "READY" | "EMPTY" | "STALE" | "DEGRADED" | "ERROR";
-
 /** 评估置信度标注（PRD 33.6.2）。 */
 export type MetricConfidence = "NORMAL" | "LOW_CONFIDENCE" | "INSUFFICIENT_SAMPLE";
 
