@@ -622,10 +622,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/research/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 历史相似行情检索
+         * @description 检索与最新窗口相似的历史已收盘 K 线窗口。
+         *
+         *     结果仅用于研究参考，不代表未来必然重复；数据不足时返回
+         *     ``INSUFFICIENT_DATA`` 而不是伪造结果。
+         */
+        get: operations["similar_markets_api_v1_research_similar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/experiments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Experiments
+         * @description 列出实验产物；损坏文件标记为 ``CORRUPT`` 并给出原因码。
+         */
+        get: operations["list_experiments_api_v1_research_experiments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/experiments/{experiment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Experiment
+         * @description 实验详情：样本数、成功/失败、p50/平均延迟、总 token/cost 与逐快照配对明细。
+         *
+         *     - 文件不存在或 id 非法 → 404 ``COMMON_NOT_FOUND``；
+         *     - 文件损坏/超限 → 409 ``DATA_QUALITY_INVALID``（受控错误，不返回假空列表）。
+         */
+        get: operations["get_experiment_api_v1_research_experiments__experiment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AgreementSummaryOut
+         * @description 方向一致率（不是准确率）。
+         */
+        AgreementSummaryOut: {
+            /**
+             * Comparable Pairs
+             * @description 两侧方向都明确的有效配对样本数
+             */
+            comparable_pairs: number;
+            /**
+             * Agreements
+             * @description 方向一致的样本数
+             */
+            agreements: number;
+            /**
+             * Agreement Rate
+             * @description 方向一致率（0–1 decimal 字符串）；样本不足时为 null
+             */
+            agreement_rate?: string | null;
+            /**
+             * Min Sample Size
+             * @description 可排名所需的最小样本量
+             */
+            min_sample_size: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "OK" | "INSUFFICIENT_SAMPLE";
+            /** Can Rank */
+            can_rank: boolean;
+        };
         /** AnalysisFeedbackRequest */
         AnalysisFeedbackRequest: {
             /** Useful */
@@ -657,9 +756,15 @@ export interface components {
         AnalysisReportContent: {
             /** Summary */
             summary: string;
-            /** Market Bias */
+            /**
+             * Market Bias
+             * @description 方向判断，只取 canonical 值：BULLISH / BEARISH / NEUTRAL / UNAVAILABLE
+             */
             market_bias: string;
-            /** Time Horizon */
+            /**
+             * Time Horizon
+             * @description 结论适用的时间跨度；只填确定值，如 4h / 1d / 24小时，不要区间或模糊描述
+             */
             time_horizon: string;
             /** Dominant Factors */
             dominant_factors?: string[];
@@ -950,6 +1055,71 @@ export interface components {
             /** Interpretation */
             interpretation: string;
         };
+        /** ExperimentDetailOut */
+        ExperimentDetailOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "AVAILABLE" | "CORRUPT";
+            /** Generated At */
+            generated_at: string;
+            /** Pair Count */
+            pair_count: number | null;
+            /** Origin */
+            origin: string;
+            agreement: components["schemas"]["AgreementSummaryOut"] | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Source Script */
+            source_script: string;
+            /** Read Only */
+            read_only: boolean;
+            /** Note */
+            note: string;
+            /** Paths */
+            paths: {
+                [key: string]: components["schemas"]["PathStatsOut"];
+            };
+            /** Missing Agents */
+            missing_agents: string[];
+            /** Pairs */
+            pairs: components["schemas"]["PairOut"][];
+        };
+        /** ExperimentListOut */
+        ExperimentListOut: {
+            /** Items */
+            items: components["schemas"]["ExperimentSummaryOut"][];
+            /** Total */
+            total: number;
+            /** Corrupt Count */
+            corrupt_count: number;
+        };
+        /** ExperimentSummaryOut */
+        ExperimentSummaryOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "AVAILABLE" | "CORRUPT";
+            /** Generated At */
+            generated_at: string;
+            /** Pair Count */
+            pair_count: number | null;
+            /** Origin */
+            origin: string;
+            agreement: components["schemas"]["AgreementSummaryOut"] | null;
+            /** Error Code */
+            error_code: string | null;
+        };
         /** FeedbackSummary */
         FeedbackSummary: {
             /** Count */
@@ -1093,6 +1263,77 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /** PairOut */
+        PairOut: {
+            /** Snapshot Id */
+            snapshot_id: string;
+            /** As Of */
+            as_of: string;
+            /**
+             * Agreement
+             * @enum {string}
+             */
+            agreement: "AGREE" | "DISAGREE" | "NOT_COMPARABLE";
+            single: components["schemas"]["PairPathOut"];
+            multi: components["schemas"]["PairPathOut"];
+        };
+        /** PairPathOut */
+        PairPathOut: {
+            /** Ok */
+            ok: boolean;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "BULLISH" | "BEARISH" | "NEUTRAL" | "UNKNOWN";
+            /** Latency Ms */
+            latency_ms: number | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /**
+             * Error
+             * @description 已脱敏并截断
+             */
+            error?: string | null;
+            /** Evidence Count */
+            evidence_count: number | null;
+            /** Effective Tier */
+            effective_tier: string | null;
+            /** Degraded Reason */
+            degraded_reason: string | null;
+            /** Missing Agents */
+            missing_agents: string[];
+            /** Conflicts */
+            conflicts: number | null;
+        };
+        /**
+         * PathStatsOut
+         * @description 单条路径的统计。成本为 decimal 字符串。
+         */
+        PathStatsOut: {
+            /** Ok Count */
+            ok_count: number;
+            /** Failed Count */
+            failed_count: number;
+            /** Latency P50 Ms */
+            latency_p50_ms: number | null;
+            /** Latency Mean Ms */
+            latency_mean_ms: number | null;
+            /** Latency Sample Size */
+            latency_sample_size: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Total Tokens */
+            total_tokens: number;
+            /** Cost Usd */
+            cost_usd: string;
+        };
         /** QualityEventPayload */
         QualityEventPayload: {
             /** Id */
@@ -1132,6 +1373,138 @@ export interface components {
             checks: {
                 [key: string]: string;
             };
+        };
+        /**
+         * ResearchAlgorithmInfo
+         * @description 算法口径，随响应返回，便于复核。
+         */
+        ResearchAlgorithmInfo: {
+            /** Formula Version */
+            formula_version: string;
+            /** Window Bars */
+            window_bars: number;
+            /** Min Similarity */
+            min_similarity: number;
+            /** Weights */
+            weights: {
+                [key: string]: number;
+            };
+            /** Features */
+            features: string[];
+            /** Overlap Suppression */
+            overlap_suppression: boolean;
+            /** Max Scan Bars */
+            max_scan_bars: number;
+        };
+        /**
+         * ResearchMatchPayload
+         * @description 一个历史相似窗口。
+         */
+        ResearchMatchPayload: {
+            /**
+             * Id
+             * @description 确定性窗口 ID，同一窗口在每次查询中保持一致
+             */
+            id: string;
+            /** Symbol */
+            symbol: string;
+            /** Similarity */
+            similarity: number;
+            /**
+             * Occurred At
+             * Format: date-time
+             * @description 候选窗口最后一根 K 线的收盘时间（UTC）
+             */
+            occurred_at: string;
+            /**
+             * Regime
+             * @description 窗口内的 K 线市场状态
+             */
+            regime: string;
+            /**
+             * Summary
+             * @description 可读的情景摘要，含相似度分项
+             */
+            summary: string;
+            components: components["schemas"]["ResearchSimilarityComponents"];
+        };
+        /**
+         * ResearchQueryEcho
+         * @description 实际生效的查询条件（含服务端默认值）。
+         */
+        ResearchQueryEcho: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Market Type
+             * @enum {string}
+             */
+            market_type: "SPOT" | "USDM_FUTURES";
+            /**
+             * Timeframe
+             * @enum {string}
+             */
+            timeframe: "5m" | "15m" | "1h" | "4h";
+            /** Lookback Days */
+            lookback_days: number;
+            /** Limit */
+            limit: number;
+            /** Window Bars */
+            window_bars: number;
+        };
+        /**
+         * ResearchSimilarPayload
+         * @description ``GET /api/v1/research/similar`` 的 ``data``。
+         */
+        ResearchSimilarPayload: {
+            /** Matches */
+            matches: components["schemas"]["ResearchMatchPayload"][];
+            query: components["schemas"]["ResearchQueryEcho"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "OK" | "NO_MATCHES" | "INSUFFICIENT_DATA";
+            /**
+             * Reason
+             * @description 无结果或数据不足时的原因
+             */
+            reason?: string | null;
+            /**
+             * Query Regime
+             * @description 查询窗口自身的市场状态
+             */
+            query_regime?: string | null;
+            /** Candles Considered */
+            candles_considered: number;
+            /** Windows Evaluated */
+            windows_evaluated: number;
+            /** Windows Rejected Gap */
+            windows_rejected_gap: number;
+            algorithm: components["schemas"]["ResearchAlgorithmInfo"];
+            /** Disclaimer */
+            disclaimer: string;
+        };
+        /**
+         * ResearchSimilarityComponents
+         * @description 相似度的分项贡献，便于解释为什么匹配。
+         */
+        ResearchSimilarityComponents: {
+            /**
+             * Shape
+             * @description z 标准化对数价格路径的余弦相似度
+             */
+            shape: number;
+            /**
+             * Volatility
+             * @description 已实现波动的比值相似度
+             */
+            volatility: number;
+            /**
+             * Volume
+             * @description 窗口平均成交量的比值相似度
+             */
+            volume: number;
         };
         /**
          * ResponseMeta
@@ -1199,6 +1572,20 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SuccessResponse[ExperimentDetailOut] */
+        SuccessResponse_ExperimentDetailOut_: {
+            data: components["schemas"]["ExperimentDetailOut"];
+            meta: components["schemas"]["ResponseMeta"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SuccessResponse[ExperimentListOut] */
+        SuccessResponse_ExperimentListOut_: {
+            data: components["schemas"]["ExperimentListOut"];
+            meta: components["schemas"]["ResponseMeta"];
+        } & {
+            [key: string]: unknown;
+        };
         /** SuccessResponse[HealthPayload] */
         SuccessResponse_HealthPayload_: {
             data: components["schemas"]["HealthPayload"];
@@ -1223,6 +1610,13 @@ export interface components {
         /** SuccessResponse[ReadyPayload] */
         SuccessResponse_ReadyPayload_: {
             data: components["schemas"]["ReadyPayload"];
+            meta: components["schemas"]["ResponseMeta"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SuccessResponse[ResearchSimilarPayload] */
+        SuccessResponse_ResearchSimilarPayload_: {
+            data: components["schemas"]["ResearchSimilarPayload"];
             meta: components["schemas"]["ResponseMeta"];
         } & {
             [key: string]: unknown;
@@ -3911,9 +4305,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SuccessResponse_dict_"];
                 };
             };
             /** @description Bad Request */
@@ -4002,6 +4394,270 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuccessResponse_dict_"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    similar_markets_api_v1_research_similar_get: {
+        parameters: {
+            query: {
+                /** @description 交易对，如 BTCUSDT */
+                symbol: string;
+                /** @description 回看天数 */
+                lookback_days?: number;
+                /** @description 结果数量上限 */
+                limit?: number;
+                /** @description SPOT / USDM_FUTURES */
+                market_type?: string;
+                /** @description K 线周期 */
+                timeframe?: "5m" | "15m" | "1h" | "4h";
+                /** @description 相似窗口根数 */
+                window_bars?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse_ResearchSimilarPayload_"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_experiments_api_v1_research_experiments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse_ExperimentListOut_"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_experiment_api_v1_research_experiments__experiment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                experiment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse_ExperimentDetailOut_"];
                 };
             };
             /** @description Bad Request */

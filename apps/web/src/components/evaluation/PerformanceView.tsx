@@ -58,6 +58,8 @@ const ACCURACY_COLUMNS: Array<DataTableColumn<AccuracyRankingItem>> = [
 const RULE_COLUMNS: Array<DataTableColumn<RuleEffectivenessItem>> = [
   { key: "rank", header: "#", align: "right" },
   { key: "rule_id", header: "规则", sticky: true },
+  // horizon 必须展示：1h 与 4h 各行独立，准确率不可跨窗口比较
+  { key: "horizon", header: "窗口" },
   {
     key: "accuracy_pct",
     header: "有效率",
@@ -140,8 +142,8 @@ export function PerformanceView() {
                 <DataTable<RuleEffectivenessItem>
                   columns={RULE_COLUMNS}
                   rows={rows}
-                  // 规则统计按 规则 × 资产 × 窗口 聚合，rule_id 会重复
-                  getRowKey={(row) => `${row.rank}-${row.rule_id}`}
+                  // 规则统计按 规则 × horizon 聚合，rule_id 会重复
+                  getRowKey={(row) => `${row.rank}-${row.rule_id}-${row.horizon ?? "none"}`}
                   caption="规则有效率排行"
                 />
               )}

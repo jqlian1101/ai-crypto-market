@@ -280,23 +280,27 @@ class BrierScoreTimeSeriesPoint:
 
 
 class RuleEffectivenessRankItem:
-    """规则有效性排名项"""
+    """规则有效性排名项（按 规则 × horizon 分组，不同 horizon 不可比）"""
 
     def __init__(
         self,
         rank: int,
         rule_id: str,
-        accuracy_pct: Decimal,
+        horizon: str | None,
+        accuracy_pct: Decimal | None,
         triggered_count: int,
         correct_count: int,
+        sample_size: int,
         status: str,
         can_rank: bool,
     ):
         self.rank = rank
         self.rule_id = rule_id
-        self.accuracy_pct = float(accuracy_pct) if accuracy_pct else None
+        self.horizon = horizon
+        self.accuracy_pct = float(accuracy_pct) if accuracy_pct is not None else None
         self.triggered_count = triggered_count
         self.correct_count = correct_count
+        self.sample_size = sample_size
         self.status = status
         self.can_rank = can_rank
 
@@ -304,9 +308,11 @@ class RuleEffectivenessRankItem:
         return {
             "rank": self.rank,
             "rule_id": self.rule_id,
+            "horizon": self.horizon,
             "accuracy_pct": self.accuracy_pct,
             "triggered_count": self.triggered_count,
             "correct_count": self.correct_count,
+            "sample_size": self.sample_size,
             "status": self.status,
             "can_rank": self.can_rank,
         }
@@ -529,30 +535,73 @@ class EvaluationApiService:
         try:
             cutoff_time = clock_now() - timedelta(days=window_days)
 
-            # 查询 anomaly_evaluations 表
+            # 按 (rule_id, horizon) 聚合后排序：
+            # - 不同 horizon 的准确率不可比，必须分开成行；
+            # - 窗口内同一分组可能有多行（不同 window_start / rule_version），
+            #   先累加计数再算准确率，避免同一窗口被重复计数；
+            # - accuracy 不用 avg：各函数的样本量不同，平均准确率会偏向小样本。
             stmt = (
-                select(AnomalyEvaluation)
-                .where(AnomalyEvaluation.created_at >= cutoff_time)
-                .order_by(AnomalyEvaluation.accuracy.desc(), AnomalyEvaluation.created_at.desc())
-                .limit(limit)
+                select(
+                    AnomalyEvaluation.rule_id,
+                    AnomalyEvaluation.horizon,
+                    func.sum(AnomalyEvaluation.triggered_count),
+                    func.sum(AnomalyEvaluation.correct_count),
+                    func.sum(AnomalyEvaluation.sample_size),
+                )
+                .where(
+                    AnomalyEvaluation.window_start >= cutoff_time,
+                    AnomalyEvaluation.horizon.is_not(None),
+                )
+                .group_by(AnomalyEvaluation.rule_id, AnomalyEvaluation.horizon)
+                .order_by(AnomalyEvaluation.rule_id, AnomalyEvaluation.horizon)
             )
 
-            result = db.execute(stmt)
-            evaluations = result.scalars().all()
-
-            # 转换为排行项
-            items = []
-            for idx, eval_obj in enumerate(evaluations, start=1):
-                item = RuleEffectivenessRankItem(
-                    rank=idx,
-                    rule_id=eval_obj.rule_id,
-                    accuracy_pct=eval_obj.accuracy,
-                    triggered_count=eval_obj.triggered_count,
-                    correct_count=eval_obj.correct_count,
-                    status=eval_obj.confidence_level or "UNKNOWN",
-                    can_rank=not eval_obj.is_insufficient_sample,
+            rows = []
+            for rule_id, horizon, triggered, correct, samples in db.execute(stmt).all():
+                sample_size = int(samples or 0)
+                correct_count = int(correct or 0)
+                rows.append(
+                    (
+                        rule_id,
+                        horizon,
+                        int(triggered or 0),
+                        correct_count,
+                        sample_size,
+                        (correct_count / sample_size) if sample_size else None,
+                    )
                 )
-                items.append(item)
+
+            # 可排名的在前，其次按准确率降序、样本量降序，最后按名称稳定排序。
+            rows.sort(
+                key=lambda row: (
+                    row[5] is None,
+                    -(row[5] or 0.0),
+                    -row[4],
+                    row[0],
+                    row[1] or "",
+                )
+            )
+
+            items = []
+            for idx, (rule_id, horizon, triggered, correct, sample_size, acc) in enumerate(
+                rows[:limit], start=1
+            ):
+                status = sample_status(sample_size)
+                # PRD 33.6.2：INSUFFICIENT 不显示任何百分比，只暴露原始计数。
+                show_accuracy = acc is not None and status != "INSUFFICIENT"
+                items.append(
+                    RuleEffectivenessRankItem(
+                        rank=idx,
+                        rule_id=rule_id,
+                        horizon=horizon,
+                        accuracy_pct=Decimal(str(acc)) * 100 if show_accuracy else None,
+                        triggered_count=triggered,
+                        correct_count=correct,
+                        sample_size=sample_size,
+                        status=status,
+                        can_rank=status == "SUFFICIENT",
+                    )
+                )
 
             logger.info(f"Fetched {len(items)} rules for ranking")
             return items

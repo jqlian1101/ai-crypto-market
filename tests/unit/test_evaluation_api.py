@@ -397,6 +397,52 @@ class TestHeatmapService:
         assert result["data"] == [{"symbol": "BTCUSDT", "agent": "master", "accuracy": 0.5}]
 
 
+class TestRuleEffectivenessRanking:
+    def test_horizons_are_separate_rank_rows(self, frozen_clock) -> None:
+        """同一规则的 1h / 4h 各占一行，准确率不跨 horizon 混合。"""
+        rows = [
+            ("PRICE_PCT_5M", "1h", 10, 8, 10),
+            ("PRICE_PCT_5M", "4h", 10, 4, 10),
+        ]
+        db = _FakeSession(results=[rows])
+
+        items = EvaluationApiService.get_rule_effectiveness_ranking(db, limit=10)
+
+        by_horizon = {item.horizon: item for item in items}
+        assert set(by_horizon) == {"1h", "4h"}
+        assert by_horizon["1h"].accuracy_pct == pytest.approx(80.0)
+        assert by_horizon["4h"].accuracy_pct == pytest.approx(40.0)
+        assert [item.rank for item in items] == [1, 2]
+
+    def test_insufficient_sample_has_no_accuracy_and_cannot_rank(self, frozen_clock) -> None:
+        db = _FakeSession(results=[[("RULE_A", "1h", 3, 2, 2)]])
+
+        (item,) = EvaluationApiService.get_rule_effectiveness_ranking(db)
+
+        # PRD 33.6.2：样本不足时不显示百分比，只保留计数。
+        assert item.accuracy_pct is None
+        assert item.correct_count == 2
+        assert item.sample_size == 2
+        assert item.can_rank is False
+        assert item.status == "INSUFFICIENT"
+
+    def test_zero_sample_accuracy_is_null(self, frozen_clock) -> None:
+        db = _FakeSession(results=[[("RULE_A", "1h", 5, 0, 0)]])
+
+        (item,) = EvaluationApiService.get_rule_effectiveness_ranking(db)
+
+        assert item.accuracy_pct is None
+        assert item.triggered_count == 5
+
+    def test_sufficient_sample_can_rank(self, frozen_clock) -> None:
+        db = _FakeSession(results=[[("RULE_A", "1h", 40, 30, 40)]])
+
+        (item,) = EvaluationApiService.get_rule_effectiveness_ranking(db)
+
+        assert item.status == "SUFFICIENT"
+        assert item.can_rank is True
+
+
 class TestDatabaseErrorsAreNotSwallowed:
     """DB 异常必须向上抛出，不能静默返回空。"""
 
@@ -470,20 +516,23 @@ class TestAggregateMetricsByGroup:
             assert set(groups) == {"BTCUSDT", "ETHUSDT"}
 
     def test_rule_dimension_from_anomaly_evaluations(self, frozen_clock) -> None:
+        # 每行是 (rule_id, horizon, triggered, correct, samples)：horizon 各自成组。
         rule_rows = [
-            ("RULE_A", 10, 8, 10, Decimal("0.8")),
-            ("RULE_B", 4, 1, 4, None),
+            ("RULE_A", "1h", 10, 8, 10),
+            ("RULE_A", "4h", 10, 4, 10),
+            ("RULE_B", "1h", 4, 1, 4),
         ]
         db = _FakeSession(results=[rule_rows])
 
         result = BatchEvaluationService.aggregate_metrics_by_group(db, group_by="rule")
 
         groups = {g["key"]: g for g in result["groups"]}
-        assert groups["RULE_A"]["accuracy_pct"] == pytest.approx(80.0)
-        assert groups["RULE_A"]["triggered_count"] == 10
-        assert groups["RULE_A"]["sample_size"] == 10
-        assert groups["RULE_B"]["accuracy_pct"] == pytest.approx(25.0)
-        assert groups["RULE_B"]["brier_score"] is None
+        assert groups["RULE_A@1h"]["accuracy_pct"] == pytest.approx(80.0)
+        assert groups["RULE_A@4h"]["accuracy_pct"] == pytest.approx(40.0)
+        assert groups["RULE_A@1h"]["triggered_count"] == 10
+        assert groups["RULE_A@1h"]["sample_size"] == 10
+        assert groups["RULE_B@1h"]["accuracy_pct"] == pytest.approx(25.0)
+        assert groups["RULE_B@1h"]["brier_score"] is None
 
     def test_status_thresholds(self, frozen_clock) -> None:
         rows = [_row(agent_id="big") for _ in range(30)] + [_row(agent_id="mid") for _ in range(10)]

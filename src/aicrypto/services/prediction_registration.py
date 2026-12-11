@@ -22,9 +22,11 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from aicrypto.domain.analysis.report import AnalysisReportContent
+from aicrypto.domain.evaluation.evaluation_spec import EvaluationSkipReason
 from aicrypto.infrastructure.logging import get_logger
 from aicrypto.services.multi_agent_report import BIAS_NEUTRAL
 from aicrypto.services.prediction_manager import PredictionManager
+from aicrypto.services.reference_price import get_reference_price
 
 logger = get_logger(__name__)
 
@@ -179,6 +181,12 @@ def register_from_report(
     解析不了（区间、模糊描述、超大时长）时记 ``INVALID_HORIZON`` 并跳过，
     **不**让整份报告回滚。只捕获 :class:`HorizonParseError`——
     数据库故障等其余异常必须照常传播，触发同事务回滚。
+
+    **基准价 P0（PRD 33.2）**：按 ``published_at`` 冻结发布前 ≤5 秒内已接收的
+    最新成交价（与信号登记共用 :func:`get_reference_price`）。取不到时不伪造
+    价格、也不回滚合法报告：预测照常登记（保留样本可追溯性），但标记
+    ``evaluation_status=SKIPPED`` 与 ``SKIPPED_NO_BASE``，评估器不会把它算进
+    指标分母。
     """
     reason = skip_reason(content, degraded_reason=degraded_reason)
     if reason is not None:
@@ -202,6 +210,10 @@ def register_from_report(
             error=str(exc),
         )
         return None
+
+    base = get_reference_price(
+        db, symbol=symbol, market_type=market_type, published_at=published_at
+    )
     prediction = PredictionManager.register_prediction(
         db,
         analysis_run_id=analysis_run_id,
@@ -214,7 +226,22 @@ def register_from_report(
         prediction_window_start=draft.prediction_window_start,
         prediction_window_end=draft.prediction_window_end,
         expiry_at=draft.expiry_at,
+        published_at=published_at,
+        reference_price=base.price if base is not None else None,
+        reference_price_at=base.at if base is not None else None,
     )
+    if base is None:
+        prediction.evaluation_status = "SKIPPED"
+        prediction.evaluation_skip_reason = EvaluationSkipReason.NO_REFERENCE_PRICE.value
+        logger.warning(
+            "prediction_registered_without_reference_price",
+            analysis_run_id=analysis_run_id,
+            prediction_id=prediction.prediction_id,
+            symbol=symbol,
+            market_type=market_type,
+            published_at=published_at,
+            reason=EvaluationSkipReason.NO_REFERENCE_PRICE.value,
+        )
     return prediction.prediction_id
 
 

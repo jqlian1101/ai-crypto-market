@@ -32,6 +32,14 @@ export function RulesChartView() {
       ),
     },
     {
+      key: "horizon",
+      header: "窗口",
+      // 每个 horizon 独立成行：1h 与 4h 的准确率不可比，必须显示窗口
+      render: (row) => (
+        <span className="font-mono text-sm text-slate-600">{row.horizon ?? "—"}</span>
+      ),
+    },
+    {
       key: "accuracy_pct",
       header: "有效率",
       align: "right",
@@ -98,8 +106,8 @@ export function RulesChartView() {
               <DataTable<RuleEffectivenessItem>
                 columns={columns}
                 rows={query.data ?? []}
-                // 规则按 规则 × 资产 × 窗口 聚合，rule_id 会重复
-                getRowKey={(row) => `${row.rank}-${row.rule_id}`}
+                // 规则按 规则 × horizon 聚合，rule_id 会重复
+                getRowKey={(row) => `${row.rank}-${row.rule_id}-${row.horizon ?? "none"}`}
                 caption="规则有效率排行"
               />
             )}

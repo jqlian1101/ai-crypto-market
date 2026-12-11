@@ -123,10 +123,18 @@ export function useBrierTimeseries(
 export interface RuleEffectivenessItem {
   rank: number;
   rule_id: string;
+  /**
+   * 事后评估窗口（`1h` / `4h`）。
+   *
+   * **不同 horizon 的准确率不可比**：同一规则会按 horizon 各占一行，
+   * 展示时必须带上 horizon，不能把两行合并成一个数字。
+   */
+  horizon: string | null;
   /** 有效率百分数（0–100），样本不足时 `null`。 */
   accuracy_pct: number | null;
   triggered_count: number;
   correct_count: number;
+  sample_size: number;
   status: string;
   can_rank: boolean;
 }

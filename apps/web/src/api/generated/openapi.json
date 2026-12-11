@@ -3771,9 +3771,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Send Test Notification Api V1 Notifications Test Post"
+                  "$ref": "#/components/schemas/SuccessResponse_dict_"
                 }
               }
             }
@@ -4006,10 +4004,455 @@
           }
         }
       }
+    },
+    "/api/v1/research/similar": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "历史相似行情检索",
+        "description": "检索与最新窗口相似的历史已收盘 K 线窗口。\n\n结果仅用于研究参考，不代表未来必然重复；数据不足时返回\n``INSUFFICIENT_DATA`` 而不是伪造结果。",
+        "operationId": "similar_markets_api_v1_research_similar_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "description": "交易对，如 BTCUSDT",
+              "title": "Symbol"
+            },
+            "description": "交易对，如 BTCUSDT"
+          },
+          {
+            "name": "lookback_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 365,
+              "minimum": 1,
+              "description": "回看天数",
+              "default": 30,
+              "title": "Lookback Days"
+            },
+            "description": "回看天数"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "结果数量上限",
+              "default": 20,
+              "title": "Limit"
+            },
+            "description": "结果数量上限"
+          },
+          {
+            "name": "market_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "SPOT / USDM_FUTURES",
+              "default": "SPOT",
+              "title": "Market Type"
+            },
+            "description": "SPOT / USDM_FUTURES"
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "5m",
+                "15m",
+                "1h",
+                "4h"
+              ],
+              "type": "string",
+              "description": "K 线周期",
+              "default": "1h",
+              "title": "Timeframe"
+            },
+            "description": "K 线周期"
+          },
+          {
+            "name": "window_bars",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 5,
+              "description": "相似窗口根数",
+              "default": 24,
+              "title": "Window Bars"
+            },
+            "description": "相似窗口根数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_ResearchSimilarPayload_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
+    },
+    "/api/v1/research/experiments": {
+      "get": {
+        "tags": [
+          "v1",
+          "experiments"
+        ],
+        "summary": "List Experiments",
+        "description": "列出实验产物；损坏文件标记为 ``CORRUPT`` 并给出原因码。",
+        "operationId": "list_experiments_api_v1_research_experiments_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_ExperimentListOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/research/experiments/{experiment_id}": {
+      "get": {
+        "tags": [
+          "v1",
+          "experiments"
+        ],
+        "summary": "Get Experiment",
+        "description": "实验详情：样本数、成功/失败、p50/平均延迟、总 token/cost 与逐快照配对明细。\n\n- 文件不存在或 id 非法 → 404 ``COMMON_NOT_FOUND``；\n- 文件损坏/超限 → 409 ``DATA_QUALITY_INVALID``（受控错误，不返回假空列表）。",
+        "operationId": "get_experiment_api_v1_research_experiments__experiment_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Experiment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_ExperimentDetailOut_"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AgreementSummaryOut": {
+        "properties": {
+          "comparable_pairs": {
+            "type": "integer",
+            "title": "Comparable Pairs",
+            "description": "两侧方向都明确的有效配对样本数"
+          },
+          "agreements": {
+            "type": "integer",
+            "title": "Agreements",
+            "description": "方向一致的样本数"
+          },
+          "agreement_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreement Rate",
+            "description": "方向一致率（0–1 decimal 字符串）；样本不足时为 null"
+          },
+          "min_sample_size": {
+            "type": "integer",
+            "title": "Min Sample Size",
+            "description": "可排名所需的最小样本量"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "INSUFFICIENT_SAMPLE"
+            ],
+            "title": "Status"
+          },
+          "can_rank": {
+            "type": "boolean",
+            "title": "Can Rank"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "comparable_pairs",
+          "agreements",
+          "min_sample_size",
+          "status",
+          "can_rank"
+        ],
+        "title": "AgreementSummaryOut",
+        "description": "方向一致率（不是准确率）。"
+      },
       "AnalysisFeedbackRequest": {
         "properties": {
           "useful": {
@@ -4080,11 +4523,13 @@
           },
           "market_bias": {
             "type": "string",
-            "title": "Market Bias"
+            "title": "Market Bias",
+            "description": "方向判断，只取 canonical 值：BULLISH / BEARISH / NEUTRAL / UNAVAILABLE"
           },
           "time_horizon": {
             "type": "string",
-            "title": "Time Horizon"
+            "title": "Time Horizon",
+            "description": "结论适用的时间跨度；只填确定值，如 4h / 1d / 24小时，不要区间或模糊描述"
           },
           "dominant_factors": {
             "items": {
@@ -4910,6 +5355,224 @@
         "title": "EvidenceRef",
         "description": "可定位到冻结快照或工具结果的证据引用。"
       },
+      "ExperimentDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "CORRUPT"
+            ],
+            "title": "Status"
+          },
+          "generated_at": {
+            "type": "string",
+            "title": "Generated At"
+          },
+          "pair_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pair Count"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "agreement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgreementSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "source_script": {
+            "type": "string",
+            "title": "Source Script"
+          },
+          "read_only": {
+            "type": "boolean",
+            "title": "Read Only"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "paths": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PathStatsOut"
+            },
+            "propertyNames": {
+              "enum": [
+                "single",
+                "multi"
+              ]
+            },
+            "type": "object",
+            "title": "Paths"
+          },
+          "missing_agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Agents"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/PairOut"
+            },
+            "type": "array",
+            "title": "Pairs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "generated_at",
+          "pair_count",
+          "origin",
+          "agreement",
+          "error_code",
+          "source_script",
+          "read_only",
+          "note",
+          "paths",
+          "missing_agents",
+          "pairs"
+        ],
+        "title": "ExperimentDetailOut"
+      },
+      "ExperimentListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExperimentSummaryOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "corrupt_count": {
+            "type": "integer",
+            "title": "Corrupt Count"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "corrupt_count"
+        ],
+        "title": "ExperimentListOut"
+      },
+      "ExperimentSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AVAILABLE",
+              "CORRUPT"
+            ],
+            "title": "Status"
+          },
+          "generated_at": {
+            "type": "string",
+            "title": "Generated At"
+          },
+          "pair_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pair Count"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "agreement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgreementSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "generated_at",
+          "pair_count",
+          "origin",
+          "agreement",
+          "error_code"
+        ],
+        "title": "ExperimentSummaryOut"
+      },
       "FeedbackSummary": {
         "properties": {
           "count": {
@@ -5263,6 +5926,232 @@
         "title": "PaginationMeta",
         "description": "分页 meta（31.2）。"
       },
+      "PairOut": {
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "agreement": {
+            "type": "string",
+            "enum": [
+              "AGREE",
+              "DISAGREE",
+              "NOT_COMPARABLE"
+            ],
+            "title": "Agreement"
+          },
+          "single": {
+            "$ref": "#/components/schemas/PairPathOut"
+          },
+          "multi": {
+            "$ref": "#/components/schemas/PairPathOut"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "snapshot_id",
+          "as_of",
+          "agreement",
+          "single",
+          "multi"
+        ],
+        "title": "PairOut"
+      },
+      "PairPathOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "BULLISH",
+              "BEARISH",
+              "NEUTRAL",
+              "UNKNOWN"
+            ],
+            "title": "Direction"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "已脱敏并截断"
+          },
+          "evidence_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Count"
+          },
+          "effective_tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Tier"
+          },
+          "degraded_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degraded Reason"
+          },
+          "missing_agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Agents"
+          },
+          "conflicts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflicts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ok",
+          "direction",
+          "latency_ms",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "evidence_count",
+          "effective_tier",
+          "degraded_reason",
+          "missing_agents",
+          "conflicts"
+        ],
+        "title": "PairPathOut"
+      },
+      "PathStatsOut": {
+        "properties": {
+          "ok_count": {
+            "type": "integer",
+            "title": "Ok Count"
+          },
+          "failed_count": {
+            "type": "integer",
+            "title": "Failed Count"
+          },
+          "latency_p50_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency P50 Ms"
+          },
+          "latency_mean_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Mean Ms"
+          },
+          "latency_sample_size": {
+            "type": "integer",
+            "title": "Latency Sample Size"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "title": "Total Tokens"
+          },
+          "cost_usd": {
+            "type": "string",
+            "title": "Cost Usd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ok_count",
+          "failed_count",
+          "latency_p50_ms",
+          "latency_mean_ms",
+          "latency_sample_size",
+          "input_tokens",
+          "output_tokens",
+          "total_tokens",
+          "cost_usd"
+        ],
+        "title": "PathStatsOut",
+        "description": "单条路径的统计。成本为 decimal 字符串。"
+      },
       "QualityEventPayload": {
         "properties": {
           "id": {
@@ -5379,6 +6268,270 @@
           "checks"
         ],
         "title": "ReadyPayload"
+      },
+      "ResearchAlgorithmInfo": {
+        "properties": {
+          "formula_version": {
+            "type": "string",
+            "title": "Formula Version"
+          },
+          "window_bars": {
+            "type": "integer",
+            "title": "Window Bars"
+          },
+          "min_similarity": {
+            "type": "number",
+            "title": "Min Similarity"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Weights"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Features"
+          },
+          "overlap_suppression": {
+            "type": "boolean",
+            "title": "Overlap Suppression"
+          },
+          "max_scan_bars": {
+            "type": "integer",
+            "title": "Max Scan Bars"
+          }
+        },
+        "type": "object",
+        "required": [
+          "formula_version",
+          "window_bars",
+          "min_similarity",
+          "weights",
+          "features",
+          "overlap_suppression",
+          "max_scan_bars"
+        ],
+        "title": "ResearchAlgorithmInfo",
+        "description": "算法口径，随响应返回，便于复核。"
+      },
+      "ResearchMatchPayload": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "确定性窗口 ID，同一窗口在每次查询中保持一致"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "similarity": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Similarity"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At",
+            "description": "候选窗口最后一根 K 线的收盘时间（UTC）"
+          },
+          "regime": {
+            "type": "string",
+            "title": "Regime",
+            "description": "窗口内的 K 线市场状态"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "可读的情景摘要，含相似度分项"
+          },
+          "components": {
+            "$ref": "#/components/schemas/ResearchSimilarityComponents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "symbol",
+          "similarity",
+          "occurred_at",
+          "regime",
+          "summary",
+          "components"
+        ],
+        "title": "ResearchMatchPayload",
+        "description": "一个历史相似窗口。"
+      },
+      "ResearchQueryEcho": {
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "market_type": {
+            "type": "string",
+            "enum": [
+              "SPOT",
+              "USDM_FUTURES"
+            ],
+            "title": "Market Type"
+          },
+          "timeframe": {
+            "type": "string",
+            "enum": [
+              "5m",
+              "15m",
+              "1h",
+              "4h"
+            ],
+            "title": "Timeframe"
+          },
+          "lookback_days": {
+            "type": "integer",
+            "title": "Lookback Days"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "window_bars": {
+            "type": "integer",
+            "title": "Window Bars"
+          }
+        },
+        "type": "object",
+        "required": [
+          "symbol",
+          "market_type",
+          "timeframe",
+          "lookback_days",
+          "limit",
+          "window_bars"
+        ],
+        "title": "ResearchQueryEcho",
+        "description": "实际生效的查询条件（含服务端默认值）。"
+      },
+      "ResearchSimilarPayload": {
+        "properties": {
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchMatchPayload"
+            },
+            "type": "array",
+            "title": "Matches"
+          },
+          "query": {
+            "$ref": "#/components/schemas/ResearchQueryEcho"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "NO_MATCHES",
+              "INSUFFICIENT_DATA"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "无结果或数据不足时的原因"
+          },
+          "query_regime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Regime",
+            "description": "查询窗口自身的市场状态"
+          },
+          "candles_considered": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Candles Considered"
+          },
+          "windows_evaluated": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Windows Evaluated"
+          },
+          "windows_rejected_gap": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Windows Rejected Gap"
+          },
+          "algorithm": {
+            "$ref": "#/components/schemas/ResearchAlgorithmInfo"
+          },
+          "disclaimer": {
+            "type": "string",
+            "title": "Disclaimer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "matches",
+          "query",
+          "status",
+          "candles_considered",
+          "windows_evaluated",
+          "windows_rejected_gap",
+          "algorithm",
+          "disclaimer"
+        ],
+        "title": "ResearchSimilarPayload",
+        "description": "``GET /api/v1/research/similar`` 的 ``data``。"
+      },
+      "ResearchSimilarityComponents": {
+        "properties": {
+          "shape": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Shape",
+            "description": "z 标准化对数价格路径的余弦相似度"
+          },
+          "volatility": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Volatility",
+            "description": "已实现波动的比值相似度"
+          },
+          "volume": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Volume",
+            "description": "窗口平均成交量的比值相似度"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shape",
+          "volatility",
+          "volume"
+        ],
+        "title": "ResearchSimilarityComponents",
+        "description": "相似度的分项贡献，便于解释为什么匹配。"
       },
       "ResponseMeta": {
         "properties": {
@@ -5521,6 +6674,40 @@
         ],
         "title": "SuccessResponse[CandleSeries]"
       },
+      "SuccessResponse_ExperimentDetailOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ExperimentDetailOut"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "SuccessResponse[ExperimentDetailOut]"
+      },
+      "SuccessResponse_ExperimentListOut_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ExperimentListOut"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "SuccessResponse[ExperimentListOut]"
+      },
       "SuccessResponse_HealthPayload_": {
         "properties": {
           "data": {
@@ -5588,6 +6775,23 @@
           "meta"
         ],
         "title": "SuccessResponse[ReadyPayload]"
+      },
+      "SuccessResponse_ResearchSimilarPayload_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ResearchSimilarPayload"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "SuccessResponse[ResearchSimilarPayload]"
       },
       "SuccessResponse_Union_AnalysisReportSchema__NoneType__": {
         "properties": {

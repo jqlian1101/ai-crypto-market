@@ -4,7 +4,34 @@
 **系统**：P7 评估与追踪系统  
 **版本**：v1.0  
 
+> 2026-12-11 核实：本文是历史检查草稿，后文的完成标记/覆盖率/预期数值不作为当前生产验收证据。运行方式以根目录 README 为准；Compose 仅提供 PostgreSQL/Redis，API、采集、scheduler daemon、worker、Next.js 前端必须独立管理。任何真实 worker、调度及通知验收都可能产生模型费用或外发消息，需先确认配置与测试接收人。
+
 ---
+
+## 2026-12-11 本地依赖与迁移复验
+
+- Docker PostgreSQL / Redis 均 healthy，Redis `PING` 返回 `PONG`；目标数据库为 `127.0.0.1:15432/aicrypto`。
+- 升级前完成 custom-format 备份：`backups/aicrypto_before_0018_20261211.dump`（已忽略，不入 Git）；`pg_restore --list` 可读取目录，未做恢复演练。
+- 已在本地真实数据库从 `0015_predictions_reference_price` 升级至 `0018_anomaly_eval_horizon`，确认 head 一致；新增 `horizon` / `rule_version` 字段及 `uq_anomaly_eval_group_window` 约束存在。
+- 通过应用 TestClient 使用真实 DB / Redis 验证：`/health` 和 `/ready` 均 200，database / redis 均 `ok`。这不是独立 HTTP 服务或常驻进程验收。
+- 本地业务库未启动 scheduler / worker，未消费真实任务、调用模型或发送真实通知。持续运行、调度和真实投递仍待受控验收。
+
+## 2026-12-11 隔离 PostgreSQL 受控链路验收
+
+- 使用独立数据库 `aicrypto_acceptance_20261211`，从空库迁移至 `0018_anomaly_eval_horizon`，不消费本地业务库队列。
+- 验证窗口计算与幂等入队 → multi worker（HTTP MockTransport 替代模型）→ 报告发布与预测登记 → 到期批评估写入 `prediction_evaluations`；重复运行不重复评估。异动 1h/4h 评估独立落库，重跑 upsert 幂等。
+- 信号与预测共用基准价查询：交易所时间和本地接收时间均在发布前 5 秒内、不得晚于发布时刻，价格必须大于零；保存的基准价时刻为本地接收时间。无合格成交时预测标记 `SKIPPED_NO_BASE`，不补造价格。
+- 针对性回归：`test_reference_price.py`、`test_prediction_registration.py` 及 `test_multi_agent_worker_e2e.py`、`test_scheduler_retry_missed.py`、`test_prediction_lifecycle.py`、`test_evaluation_e2e.py`，共 **73 passed**（含真实 PostgreSQL 过滤未来/迟到/零价成交用例）。
+- 此结果不是常驻 daemon/worker、真实行情连续采集、真实 LLM、进程自动重启或真实通知验收；上述事项仍待独立验证。
+
+## 2026-12-11 通知治理受控回归
+
+- 自动异动投递消费 `notification_preferences` 的 `daily_quota`、`channel_enabled`、`delivery_mode`；关闭渠道或路由无可用目标时不发送、不扣配额。
+- 当前只实现飞书；`broadcast` 与 `first_success` 在单渠道下等价，`severity_routing` 指向未实现渠道时抑制，不静默改发飞书。
+- 模拟发送覆盖可重试错误按 1/3/10/30 秒配置退避、不可重试错误立即失败、耗尽写入死信，以及服务层死信重放成功/失败/无法还原/已结案分支。通知、配额与自检契约针对性回归 **58 passed**，通知改动 Ruff 通过。
+- 此处为单元/契约验证，不是死信真实 PostgreSQL 落库或外部投递验收。已提供 `GET /api/v1/notifications/dead-letters` 与 `POST /api/v1/notifications/dead-letters/{id}/redrive`，手动重发统一信封及 404 有模拟契约覆盖；尚无 Dashboard 与调度重放入口；未关联异动的死信只有摘要，无法还原原消息。三级配额、用户时区静默时段、并发重放和成功后 Redis/数据库部分失败恢复仍需后续核实。
+- 后端全量单元与契约回归：**1585 passed / 3 skipped**（5 项既有 `datetime.utcnow()` 弃用警告）；配置消费审计通过。mypy 在当前 Python 环境未安装，本轮未完成类型检查。限定本轮通知及文档文件的 `git diff --check` 通过；全工作区另有既存生成文件等换行/尾空白提示，未批量改写。
+- 未发送真实通知，未启动业务库 scheduler/worker，未调用真实 LLM。
 
 ## ✅ 部署前检查清单
 
@@ -16,7 +43,7 @@
 
 - [ ] 所有迁移已应用
   - 命令：`alembic upgrade head`
-  - 验证：`SELECT name FROM alembic_version;` 应返回 `0015_predictions_reference_price`
+  - 验证：`SELECT version_num FROM alembic_version;`，与 `alembic -c migrations/alembic.ini heads` 比较，不使用本文历史版本号作为 head。
 
 - [ ] Python 环境就绪
   - Python 3.13+
@@ -88,7 +115,7 @@
 
 ```bash
 # 后台启动
-nohup python scripts/run_scheduler.py > /var/log/aicrypto/scheduler.log 2>&1 &
+nohup python scripts/run_scheduler_daemon.py > /var/log/aicrypto/scheduler.log 2>&1 &
 
 # 或使用 systemd
 sudo systemctl start aicrypto-scheduler
@@ -123,14 +150,13 @@ python scripts/monitor_scheduler.py --duration-hours 48 --interval-seconds 60
 ### 第 4 步：启动前端
 
 ```bash
-# 简单 HTTP 服务
-python -m http.server 8000 --directory frontend/
-
-# 或使用 Nginx
-sudo systemctl start nginx
+# Next.js 前端（需另行运行后端 API）
+cd apps/web
+npm run build
+npm run start
 ```
 
-访问：`http://localhost:8000/evaluation_dashboard.html`
+访问：`http://localhost:3000/evaluation`。运行队列 worker：`python -m aicrypto.services.analysis_worker --mode single`，生产环境由进程管理器保持常驻。
 
 ### 第 5 步：验收监控
 

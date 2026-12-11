@@ -4,7 +4,7 @@
 用于定时任务（如每 5 分钟运行一次）
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, timedelta
 from datetime import datetime as dt
 from decimal import Decimal
@@ -16,12 +16,28 @@ from sqlalchemy.orm import Session
 
 from aicrypto.common.clock import now as clock_now
 from aicrypto.common.errors import AICryptoError, ErrorCode
-from aicrypto.domain.evaluation.evaluation_spec import EVALUATOR_VERSION
+from aicrypto.config.settings import get_settings
+from aicrypto.domain.evaluation.anomaly_outcome import (
+    AnomalyOutcomeStatus,
+    OutcomeCandle,
+    dedupe_overlapping_windows,
+    evaluate_anomaly_outcome,
+    evaluation_timeframe,
+    horizon_delta,
+    parse_horizons,
+)
+from aicrypto.domain.evaluation.evaluation_spec import (
+    EVALUATOR_VERSION,
+    SampleSizeStatus,
+    assess_sample_size,
+)
+from aicrypto.domain.market.quality import TIMEFRAME_SECONDS
 from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent
 from aicrypto.infrastructure.database.models.evaluation import (
     AnomalyEvaluation,
     PredictionEvaluation,
 )
+from aicrypto.infrastructure.database.models.market import MarketCandle
 from aicrypto.infrastructure.logging import get_logger
 from aicrypto.services.evaluation_aggregator import EvaluationAggregator
 from aicrypto.services.evaluation_api import (
@@ -56,20 +72,36 @@ def _anomaly_evaluation_id(
     rule_id: str,
     symbol: str,
     market_type: str,
+    horizon: str,
+    rule_version: str,
     window_start: dt,
     window_end: dt,
 ) -> str:
-    """确定性的评估 ID（规则 × 资产 × 市场 × 窗口）。
+    """确定性的评估 ID（规则 × 规则版本 × 资产 × 市场 × horizon × 窗口）。
 
-    表上只有 ``evaluation_id`` 主键，没有 (rule, symbol, window) 唯一键，
-    所以幂等必须落在主键本身：同一分组、同一窗口永远得到同一 ID。
+    表上 ``evaluation_id`` 是主键，唯一约束 ``uq_anomaly_eval_group_window``
+    与之互为兜底：同一分组、同一窗口永远得到同一 ID，重复执行只 upsert。
     不含口径版本：版本变更时原地更新 ``evaluator_version``，避免同一窗口
     因版本升级出现两行而在按规则汇总时被重复计数。
     """
     return (
-        f"aeval:{rule_id}:{symbol}:{market_type}:"
+        f"aeval:{rule_id}:{rule_version}:{symbol}:{market_type}:{horizon}:"
         f"{window_start:%Y%m%dT%H%M%SZ}:{window_end:%Y%m%dT%H%M%SZ}"
     )
+
+
+def _dedupe_events_by_fingerprint(events: Sequence[AnomalyEvent]) -> list[AnomalyEvent]:
+    """同一 ``fingerprint`` 只保留一次触发（取最小 revision 的行）。
+
+    首投（revision 0）与 AI 解读升级行（revision 1）是**同一事件**的两轮投递，
+    按行数计触发会让「有过 AI 解读的规则」触发数翻倍、有效率被稀释。
+    """
+    by_fingerprint: dict[str, AnomalyEvent] = {}
+    for event in events:
+        current = by_fingerprint.get(event.fingerprint)
+        if current is None or event.revision < current.revision:
+            by_fingerprint[event.fingerprint] = event
+    return sorted(by_fingerprint.values(), key=lambda event: (event.detected_at, event.fingerprint))
 
 
 class BatchEvaluationService:
@@ -252,110 +284,149 @@ class BatchEvaluationService:
         db: Session,
         as_of: dt | None = None,
         window_days: int = ANOMALY_EVALUATION_WINDOW_DAYS,
+        horizons: Sequence[str] | None = None,
     ) -> dict:
-        """按窗口/规则/资产聚合异动事件并写入 ``anomaly_evaluations``（幂等）。
+        """按窗口/规则/资产/horizon 评估异动后方向并写入 ``anomaly_evaluations``（幂等）。
 
-        聚合口径（现有字段即可确定，不虚构准确率）：
+        评估口径（详见 ``domain/evaluation/anomaly_outcome.py``）：
 
-        - 分组键：``(rule_id, symbol, market_type)``；``triggered_count`` 为该组窗口内
-          ``anomaly_events`` 的行数（同一事件的 revision 行也算一次触发）。
-        - ``correct_count``：只有事件 ``direction`` 与可获得的事后行情能判定时才计数。
-          目前没有「异动后表现」的判定 helper，也没有已冻结的基准价，故一律为 0。
-        - ``sample_size = correct_count``；``skipped_count = triggered_count - sample_size``。
-        - 无任何可判定样本时：``accuracy=None``、``is_insufficient_sample=True``、
-          ``confidence_level='INSUFFICIENT'``。不写 0 准确率，避免被排行当成真实结果。
+        - 分组键：``(rule_id, rule_version, symbol, market_type, horizon)``。
+          **每个 horizon 独立成行**：1h 与 4h 的窗口长度不同，方向命中不可比，
+          绝不把两者混合成一个准确率。
+        - ``triggered_count``：窗口内**去重后**的事件数。同一 ``fingerprint``
+          的多个 revision 行（首投 + AI 解读）是同一事件，只算一次。
+        - ``sample_size``：到期、方向明确、基准/终点价齐全且无缺口、
+          并通过重叠窗口去重的样本数。
+        - ``correct_count``：其中市场方向与规则主张一致（UP 后涨 / DOWN 后跌，
+          且 |收益| > θ）的数量。
+        - ``accuracy = correct_count / sample_size``，仅在样本量达到
+          PRD 33.6 的 ``direction_accuracy`` 门槛时写入；不足时为 ``None``。
+        - ``skipped_count = triggered_count - sample_size``（未到期、缺口、
+          无方向、重叠剔除都计入）。
 
-        幂等：``evaluation_id`` 由分组与窗口确定性生成，逐行先查后 upsert。
+        幂等：``evaluation_id`` 由分组与窗口确定性生成，逐行先查后 upsert；
+        唯一约束 ``uq_anomaly_eval_group_window`` 兜底。
         数据库异常直接上抛（不吞），由调用方决定是否回滚。
 
         Args:
             db: 数据库会话（不在此提交事务）。
             as_of: 评估基准时刻，默认 ``clock_now()``；窗口按 UTC 自然日对齐。
             window_days: 聚合窗口长度（天）。
+            horizons: 事后评估窗口；默认读 ``ANOMALY_EVAL_HORIZONS``。
 
         Returns:
-            ``{"window_start", "window_end", "groups", "inserted", "updated"}``。
+            ``{"window_start", "window_end", "horizons", "groups", "inserted", "updated"}``。
         """
         if as_of is None:
             as_of = clock_now()
+        if horizons is None:
+            settings = get_settings()
+            horizons = parse_horizons(settings.ANOMALY_EVAL_HORIZONS)
+        horizons = tuple(horizons)
         window_start, window_end = _anomaly_evaluation_window(as_of, window_days)
+        max_horizon = max(horizon_delta(horizon) for horizon in horizons)
 
-        grouped_stmt = (
-            select(
-                AnomalyEvent.rule_id,
-                AnomalyEvent.symbol,
-                AnomalyEvent.market_type,
-                func.count().label("triggered_count"),
-            )
-            .where(
-                AnomalyEvent.detected_at >= window_start,
-                AnomalyEvent.detected_at < window_end,
-            )
-            .group_by(
-                AnomalyEvent.rule_id,
-                AnomalyEvent.symbol,
-                AnomalyEvent.market_type,
-            )
-            .order_by(
-                AnomalyEvent.rule_id,
-                AnomalyEvent.symbol,
-                AnomalyEvent.market_type,
-            )
+        events = BatchEvaluationService._load_window_events(db, window_start, window_end)
+        candles_by_series = BatchEvaluationService._load_outcome_candles(
+            db,
+            events=events,
+            horizons=horizons,
+            window_start=window_start,
+            window_end=window_end,
+            as_of=as_of,
+            max_horizon=max_horizon,
         )
-        rows = [
-            (str(rule_id), str(symbol), str(market_type), int(count))
-            for rule_id, symbol, market_type, count in db.execute(grouped_stmt).all()
-        ]
+
+        grouped: dict[tuple[str, str, str, str, str], list[AnomalyEvent]] = {}
+        for event in events:
+            for horizon in horizons:
+                key = (
+                    str(event.rule_id),
+                    str(event.rule_version),
+                    str(event.symbol),
+                    str(event.market_type),
+                    horizon,
+                )
+                grouped.setdefault(key, []).append(event)
 
         inserted = 0
         updated = 0
-        for rule_id, symbol, market_type, triggered_count in rows:
+        for key in sorted(grouped):
+            rule_id, rule_version, symbol, market_type, horizon = key
+            group_events = _dedupe_events_by_fingerprint(grouped[key])
+            outcome_candles = candles_by_series.get(
+                (symbol, market_type, evaluation_timeframe(horizon)), []
+            )
+
+            evaluated: list[tuple[dt, dt, bool]] = []
+            for event in group_events:
+                outcome = evaluate_anomaly_outcome(
+                    direction=event.direction,
+                    detected_at=event.detected_at,
+                    horizon=horizon,
+                    candles=outcome_candles,
+                    as_of=as_of,
+                )
+                if outcome.status is AnomalyOutcomeStatus.EVALUATED:
+                    evaluated.append(
+                        (
+                            event.detected_at,
+                            event.detected_at + horizon_delta(horizon),
+                            bool(outcome.is_correct),
+                        )
+                    )
+
+            kept = dedupe_overlapping_windows([(start, end) for start, end, _ in evaluated])
+            sample = [evaluated[index] for index in kept]
+            sample_size = len(sample)
+            correct_count = sum(1 for _, _, is_correct in sample if is_correct)
+            triggered_count = len(group_events)
+            skipped_count = triggered_count - sample_size
+
+            confidence = assess_sample_size(sample_size, "direction_accuracy")
+            is_insufficient = confidence is SampleSizeStatus.INSUFFICIENT
+            accuracy = None if is_insufficient else Decimal(correct_count) / Decimal(sample_size)
+
             evaluation_id = _anomaly_evaluation_id(
                 rule_id=rule_id,
+                rule_version=rule_version,
                 symbol=symbol,
                 market_type=market_type,
+                horizon=horizon,
                 window_start=window_start,
                 window_end=window_end,
             )
-            # 无事后方向判定数据：不虚构 correct_count。
-            correct_count = 0
-            sample_size = correct_count
-            skipped_count = triggered_count - sample_size
-            accuracy = Decimal(correct_count) / Decimal(sample_size) if sample_size > 0 else None
-            is_insufficient = sample_size == 0
+            values = {
+                "rule_id": rule_id,
+                "rule_version": rule_version,
+                "symbol": symbol,
+                "market_type": market_type,
+                "horizon": horizon,
+                "window_start": window_start,
+                "window_end": window_end,
+                "triggered_count": triggered_count,
+                "correct_count": correct_count,
+                "skipped_count": skipped_count,
+                "accuracy": accuracy,
+                "sample_size": sample_size,
+                "is_insufficient_sample": is_insufficient,
+                "confidence_level": confidence.value,
+                "evaluator_version": EVALUATOR_VERSION,
+            }
 
             existing = db.get(AnomalyEvaluation, evaluation_id)
             if existing is None:
                 db.add(
                     AnomalyEvaluation(
                         evaluation_id=evaluation_id,
-                        rule_id=rule_id,
-                        symbol=symbol,
-                        market_type=market_type,
-                        window_start=window_start,
-                        window_end=window_end,
-                        triggered_count=triggered_count,
-                        correct_count=correct_count,
-                        skipped_count=skipped_count,
-                        accuracy=accuracy,
-                        sample_size=sample_size,
-                        is_insufficient_sample=is_insufficient,
-                        confidence_level="INSUFFICIENT" if is_insufficient else "SUFFICIENT",
-                        evaluator_version=EVALUATOR_VERSION,
+                        **values,
                         created_at=clock_now(),
                     )
                 )
                 inserted += 1
             else:
-                existing.window_end = window_end
-                existing.triggered_count = triggered_count
-                existing.correct_count = correct_count
-                existing.skipped_count = skipped_count
-                existing.accuracy = accuracy
-                existing.sample_size = sample_size
-                existing.is_insufficient_sample = is_insufficient
-                existing.confidence_level = "INSUFFICIENT" if is_insufficient else "SUFFICIENT"
-                existing.evaluator_version = EVALUATOR_VERSION
+                for field, value in values.items():
+                    setattr(existing, field, value)
                 updated += 1
 
         logger.info(
@@ -363,7 +434,8 @@ class BatchEvaluationService:
             extra={
                 "window_start": window_start.isoformat(),
                 "window_end": window_end.isoformat(),
-                "groups": len(rows),
+                "horizons": list(horizons),
+                "groups": len(grouped),
                 "inserted": inserted,
                 "updated": updated,
             },
@@ -372,10 +444,84 @@ class BatchEvaluationService:
         return {
             "window_start": window_start,
             "window_end": window_end,
-            "groups": len(rows),
+            "horizons": list(horizons),
+            "groups": len(grouped),
             "inserted": inserted,
             "updated": updated,
         }
+
+    @staticmethod
+    def _load_window_events(db: Session, window_start: dt, window_end: dt) -> list[AnomalyEvent]:
+        """窗口内全部异动事件行（含 revision），按检测时刻升序。"""
+        stmt = (
+            select(AnomalyEvent)
+            .where(
+                AnomalyEvent.detected_at >= window_start,
+                AnomalyEvent.detected_at < window_end,
+            )
+            .order_by(
+                AnomalyEvent.rule_id,
+                AnomalyEvent.symbol,
+                AnomalyEvent.market_type,
+                AnomalyEvent.detected_at,
+                AnomalyEvent.fingerprint,
+                AnomalyEvent.revision,
+            )
+        )
+        return list(db.scalars(stmt).all())
+
+    @staticmethod
+    def _load_outcome_candles(
+        db: Session,
+        *,
+        events: list[AnomalyEvent],
+        horizons: Sequence[str],
+        window_start: dt,
+        window_end: dt,
+        as_of: dt,
+        max_horizon: timedelta,
+    ) -> dict[tuple[str, str, str], list[OutcomeCandle]]:
+        """按 ``(symbol, market_type, timeframe)`` 一次取齐评估所需已收盘 K 线。
+
+        - 只读 ``close_time <= min(as_of, window_end + max_horizon)`` 的 K 线：
+          窗口终点之后的数据一律不读（无未来函数），未到期的 horizon 也不会
+          被未来 K 线提前判定；
+        - 起点回退一根 K 线，保证 ``detected_at`` 之前能找到基准价。
+        """
+        series = {
+            (str(event.symbol), str(event.market_type), evaluation_timeframe(horizon))
+            for event in events
+            for horizon in horizons
+        }
+        if not series:
+            return {}
+
+        cutoff = min(as_of, window_end + max_horizon)
+        loaded: dict[tuple[str, str, str], list[OutcomeCandle]] = {}
+        for symbol, market_type, timeframe in sorted(series):
+            step = timedelta(seconds=TIMEFRAME_SECONDS[timeframe])
+            stmt = (
+                select(MarketCandle.close_time, MarketCandle.close)
+                .where(
+                    MarketCandle.exchange == "binance",
+                    MarketCandle.symbol == symbol,
+                    MarketCandle.market_type == market_type,
+                    MarketCandle.timeframe == timeframe,
+                    MarketCandle.is_closed.is_(True),
+                    MarketCandle.close_time >= window_start - step,
+                    MarketCandle.close_time <= cutoff,
+                )
+                .order_by(MarketCandle.close_time)
+            )
+            loaded[(symbol, market_type, timeframe)] = [
+                OutcomeCandle(
+                    open_time=close_time - step,
+                    close_time=close_time,
+                    close=close,
+                )
+                for close_time, close in db.execute(stmt).all()
+            ]
+        return loaded
 
     #: 支持的预测分组维度
     _PREDICTION_GROUP_KEYS: ClassVar[dict[str, Callable[[PredictionEvaluationRow], str | None]]] = {
@@ -412,33 +558,40 @@ class BatchEvaluationService:
 
     @staticmethod
     def _aggregate_rule_group(db: Session, cutoff_time: dt) -> list[dict]:
-        """从 AnomalyEvaluation 按 rule_id 聚合（窗口内的多行累加）。"""
+        """从 AnomalyEvaluation 按 ``(rule_id, horizon)`` 聚合。
+
+        **每个 horizon 单独一行**，绝不把 1h 与 4h 的样本/正确数相加：
+        ``accuracy_pct`` 永远来自同一 horizon 的 ``correct / sample``。
+        窗口内的多行（不同 window_start、不同 rule_version）累加计数。
+        """
         stmt = (
             select(
                 AnomalyEvaluation.rule_id,
+                AnomalyEvaluation.horizon,
                 func.sum(AnomalyEvaluation.triggered_count),
                 func.sum(AnomalyEvaluation.correct_count),
                 func.sum(AnomalyEvaluation.sample_size),
-                func.avg(AnomalyEvaluation.accuracy),
             )
-            .where(AnomalyEvaluation.window_start >= cutoff_time)
-            .group_by(AnomalyEvaluation.rule_id)
-            .order_by(AnomalyEvaluation.rule_id)
+            .where(
+                AnomalyEvaluation.window_start >= cutoff_time,
+                # 口径升级前的历史行没有 horizon，不能与任一 horizon 混算。
+                AnomalyEvaluation.horizon.is_not(None),
+            )
+            .group_by(AnomalyEvaluation.rule_id, AnomalyEvaluation.horizon)
+            .order_by(AnomalyEvaluation.rule_id, AnomalyEvaluation.horizon)
         )
 
         results = []
-        for rule_id, triggered, correct, samples, accuracy in db.execute(stmt).all():
+        for rule_id, horizon, triggered, correct, samples in db.execute(stmt).all():
             sample_size = int(samples or 0)
             correct_count = int(correct or 0)
-            accuracy_pct = (
-                float(accuracy) * 100
-                if accuracy is not None
-                else (correct_count / sample_size * 100 if sample_size else None)
-            )
+            accuracy_pct = correct_count / sample_size * 100 if sample_size else None
             status = sample_status(sample_size)
             results.append(
                 {
-                    "key": rule_id,
+                    "key": f"{rule_id}@{horizon}",
+                    "rule_id": rule_id,
+                    "horizon": horizon,
                     "accuracy_pct": accuracy_pct,
                     "sample_size": sample_size,
                     "correct_count": correct_count,

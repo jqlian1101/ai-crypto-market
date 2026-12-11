@@ -130,6 +130,20 @@ class TestAnomalyEvaluationModel:
         assert "accuracy" in col_names
         assert "is_insufficient_sample" in col_names
         assert "evaluator_version" in col_names
+        # 事后表现口径：horizon 与规则版本各自成组，迁移 0018
+        assert "horizon" in col_names
+        assert "rule_version" in col_names
+
+    def test_anomaly_evaluation_unique_group_window_constraint(self):
+        """(rule, version, symbol, market, horizon, window) 唯一约束，防重复计数。"""
+        from sqlalchemy import UniqueConstraint
+
+        names = {
+            c.name
+            for c in AnomalyEvaluation.__table__.constraints
+            if isinstance(c, UniqueConstraint)
+        }
+        assert "uq_anomaly_eval_group_window" in names
 
     def test_anomaly_evaluation_indices(self):
         """应含必要索引"""

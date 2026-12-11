@@ -14,6 +14,7 @@ token 数只有供应商知道，**事后无法补**。因此计量必须发生�
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import json
 import time
@@ -1592,9 +1593,7 @@ def process_one_multi(settings: Settings) -> bool:
             )
             published_at = now()
             report_status = (
-                AnalysisRunStatus.PARTIAL
-                if outcome.degraded_reason
-                else AnalysisRunStatus.COMPLETE
+                AnalysisRunStatus.PARTIAL if outcome.degraded_reason else AnalysisRunStatus.COMPLETE
             )
             create_report(
                 db,
@@ -1671,11 +1670,25 @@ def process_one_multi(settings: Settings) -> bool:
     return True
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="运行持久分析队列 worker")
+    parser.add_argument(
+        "--mode",
+        choices=("single", "multi"),
+        default="single",
+        help="分析模式；默认 single 保持原行为。multi 会调用多 Agent 并产生相应模型费用。",
+    )
+    parser.add_argument("--once", action="store_true", help="最多处理一个任务后退出")
+    args = parser.parse_args(argv)
     settings = get_settings()
     configure_logging(level=settings.LOG_LEVEL, json_format=True)
+    processor = process_one_multi if args.mode == "multi" else process_one
+    logger.info("analysis_worker_started", mode=args.mode, once=args.once)
     while True:
-        if not process_one(settings):
+        processed = processor(settings)
+        if args.once:
+            return
+        if not processed:
             time.sleep(1)
 
 

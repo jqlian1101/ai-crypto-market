@@ -200,6 +200,24 @@ curl http://127.0.0.1:8000/health
 curl http://127.0.0.1:8000/ready    # 会检查 DB 与 Redis
 ```
 
+### 后台进程（API 启动不会自动启动它们）
+
+`docker-compose.yml` 只运行 PostgreSQL / Redis。持续产出分析还需要分别启动行情采集、调度 daemon 和队列 worker；生产部署需由进程管理器配置自动重启，不能只运行 API。
+
+```bash
+python scripts/run_market_collector.py
+python scripts/run_derivatives_collector.py
+python scripts/run_scheduler_daemon.py
+python -m aicrypto.services.analysis_worker --mode single
+```
+
+上述命令在独立终端/受管理进程中运行。Windows 使用 `.venv\Scripts\python.exe`，POSIX 使用 `.venv/bin/python`。调度和 worker 会处理真实队列，可能产生付费 LLM 调用及启用渠道的通知，部署验收前先确认配置与测试接收人。
+
+- `scripts/run_scheduler.py` 是同步单次 tick，不是常驻 daemon。
+- worker 默认 `--mode single`；`--mode multi` 显式启用多 Agent，可能增加模型费用。同一队列不要混用不同模式的 worker，除非确认允许任务随机分配模式。
+- `--once` 最多处理一个队列任务后退出，**不是 dry-run**，不要作为无副作用探针。
+- 不要同时额外注册一套重复调度；先确认现有进程管理器的运行状态。
+
 ### 3. 前端
 
 ```bash

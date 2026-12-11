@@ -5,8 +5,8 @@
 """
 
 import os
+from datetime import UTC, timedelta
 from datetime import datetime as dt
-from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -205,15 +205,102 @@ class TestEvaluationEndToEnd:
         # 规则有效性排名走 anomaly_evaluations 表，本用例不造数据，仅验证调用不报错
         EvaluationApiService.get_rule_effectiveness_ranking(db, limit=10)
 
-    def test_evaluation_with_multiple_scenarios(self):
-        """
-        多场景评估测试
+    def test_anomaly_horizons_persist_independently(self, pg_session: Session):
+        """真实 PostgreSQL 验证 horizon 分行、样本不足与重复执行幂等。"""
+        from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent, AnomalyRule
+        from aicrypto.infrastructure.database.models.evaluation import AnomalyEvaluation
 
-        验证：
-        1. 预测正确的情况
-        2. 预测错误的情况
-        3. 数据缺失的情况
-        4. 聚合结果正确
-        """
-        logger.info("Testing multiple evaluation scenarios...")
-        # TODO: 实现多场景测试
+        db = pg_session
+        detected = dt(2026, 12, 5, 12, 0, tzinfo=UTC)
+        as_of = detected + timedelta(days=2)
+        symbol = f"ACCEPT{uuid4().hex[:8].upper()}"
+        event_id = f"ae_{uuid4().hex}"
+        db.add(
+            AnomalyRule(
+                rule_id="PRICE_PCT_5M",
+                rule_version="v1",
+                category="PRICE",
+                description="acceptance",
+                severity="WARN",
+                push_mode="AGGREGATE",
+                params={},
+                asset_overrides={},
+                market_type="SPOT",
+                enabled=True,
+                effective_from=detected,
+                created_at=detected,
+                change_note="acceptance",
+            )
+        )
+        db.flush()
+        db.add(
+            AnomalyEvent(
+                anomaly_event_id=event_id,
+                detected_at=detected,
+                symbol=symbol,
+                market_type="SPOT",
+                rule_id="PRICE_PCT_5M",
+                rule_version="v1",
+                severity="WARN",
+                window_start=detected - timedelta(minutes=5),
+                window_end=detected,
+                metrics={},
+                threshold={},
+                direction="UP",
+                cooldown_key=event_id,
+                fingerprint=event_id,
+                revision=0,
+                revision_reason="INITIAL_DETERMINISTIC",
+                notification_status="PENDING",
+            )
+        )
+        for index in range(50):
+            end = detected + timedelta(minutes=5 * index)
+            price = Decimal("100") + Decimal(index) / 10
+            db.add(
+                MarketCandle(
+                    exchange="binance",
+                    symbol=symbol,
+                    market_type="SPOT",
+                    timeframe="5m",
+                    open_time=end - timedelta(minutes=5),
+                    close_time=end,
+                    open=price,
+                    high=price,
+                    low=price,
+                    close=price,
+                    volume=Decimal("1"),
+                    quote_volume=price,
+                    trades_count=1,
+                    exchange_ts=end,
+                    received_at=end,
+                    processed_at=end,
+                    is_closed=True,
+                    source="REST",
+                )
+            )
+        db.flush()
+        first = BatchEvaluationService.evaluate_anomaly_rules(
+            db, as_of=as_of, horizons=("1h", "4h")
+        )
+        db.flush()
+        rows = list(db.scalars(select(AnomalyEvaluation).where(AnomalyEvaluation.symbol == symbol)))
+        assert first["inserted"] == 2
+        assert {row.horizon for row in rows} == {"1h", "4h"}
+        for row in rows:
+            assert row.triggered_count == row.sample_size == row.correct_count == 1
+            assert row.accuracy is None
+        second = BatchEvaluationService.evaluate_anomaly_rules(
+            db, as_of=as_of, horizons=("1h", "4h")
+        )
+        db.flush()
+        assert second["inserted"] == 0
+        assert second["updated"] == 2
+        assert (
+            len(
+                list(
+                    db.scalars(select(AnomalyEvaluation).where(AnomalyEvaluation.symbol == symbol))
+                )
+            )
+            == 2
+        )

@@ -2,17 +2,11 @@
 
 import { useParams } from "next/navigation";
 
-import { PlaceholderPage } from "@/components/common/PlaceholderPage";
+import { ExperimentDetailView } from "@/components/experiments";
 
-/** 实验详情。 */
+/** 实验详情：样本、延迟、token/成本与逐快照配对明细（只读）。 */
 export default function ExperimentDetailPage() {
   const params = useParams<{ id: string }>();
 
-  return (
-    <PlaceholderPage
-      title="实验详情"
-      description="实验配置、样本量与评估口径明细。"
-      apiPath={`/api/v1/experiments/${params.id}`}
-    />
-  );
+  return <ExperimentDetailView experimentId={params.id} />;
 }

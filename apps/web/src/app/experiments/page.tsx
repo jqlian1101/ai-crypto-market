@@ -1,14 +1,8 @@
 "use client";
 
-import { PlaceholderPage } from "@/components/common/PlaceholderPage";
+import { ExperimentListView } from "@/components/experiments";
 
-/** 实验列表（PRD 8.3）。 */
+/** 实验列表（PRD 8.3）：离线配对实验的只读视图。 */
 export default function ExperimentsPage() {
-  return (
-    <PlaceholderPage
-      title="实验"
-      description="提示词与参数变体的对比实验。"
-      apiPath="/api/v1/experiments"
-    />
-  );
+  return <ExperimentListView />;
 }

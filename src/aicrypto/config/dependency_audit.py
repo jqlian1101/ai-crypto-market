@@ -277,22 +277,8 @@ DEFAULT_WHITELIST: tuple[WhitelistEntry, ...] = (
         reason="P5 调度层尚未开工",
         planned_for="P5",
     ),
-    WhitelistEntry(
-        "SCHEDULER_MAX_RETRIES",
-        reason="重试链路未接入：scheduler_reconcile_db.reconcile_running_jobs 生产无调用方，"
-        "调用处也未传入本配置（当前实际为默认 0，即永不重试）",
-        planned_for="P5",
-    ),
-    WhitelistEntry(
-        "SCHEDULER_RETRY_BASE_DELAY_SECONDS",
-        reason="重试退避同样随 reconcile_running_jobs 一并未接入，本配置未被读取",
-        planned_for="P5",
-    ),
-    WhitelistEntry(
-        "ANOMALY_EVAL_HORIZONS",
-        reason="异动评估时长的判定口径未实现（PRD 22.6 / P7 评估）",
-        planned_for="P7",
-    ),
+    # SCHEDULER_MAX_RETRIES / SCHEDULER_RETRY_BASE_DELAY_SECONDS:
+    # 已由 scripts/run_scheduler.py 的 reconcile_running_jobs 调用读取，移除过时白名单。
     WhitelistEntry(
         "ANOMALY_RULE_CONFIG_PATH",
         reason="规则配置路径写死在 config/anomaly_rules.py，配置项未接线",
@@ -722,6 +708,40 @@ def _settings_instance_attributes(tree: ast.AST) -> set[str]:
     return attributes
 
 
+def _module_exposes_settings(tree: ast.AST) -> bool:
+    """模块里是否有函数把 Settings 返回/暴露出去（如 API 依赖 ``get_settings``）。"""
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.returns is not None
+            and _mentions_settings(node.returns)
+        ):
+            return True
+    return False
+
+
+def _settings_factory_local_names(tree: ast.AST) -> set[str]:
+    """``x = get_settings()`` / ``x = Depends(get_settings)`` 形式的局部变量名。"""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call):
+            continue
+        func = node.value.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        if name in ("get_settings", "resolve_settings"):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    names.add(target.id)
+        elif name == "Depends" and node.value.args:
+            arg = node.value.args[0]
+            arg_name = arg.attr if isinstance(arg, ast.Attribute) else getattr(arg, "id", "")
+            if arg_name in ("get_settings", "resolve_settings"):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        names.add(target.id)
+    return names
+
+
 def _mentions_settings(annotation: ast.AST) -> bool:
     """注解里是否提到 ``Settings`` 类型。"""
     for node in ast.walk(annotation):
@@ -780,16 +800,29 @@ def _audit_settings_fields_uncached(project_root: Path) -> dict[str, bool]:
         path for path in _iter_python_files(project_root, *SOURCE_DIRS) if path != settings_path
     ]
 
-    consumed_fields: set[str] = set()
-    consumed_properties: set[str] = set()
-
+    # 文件级：模块里是否有函数返回/注册 Settings（如 FastAPI 依赖注入的
+    # ``def get_settings() -> Settings``）。有的话，同模块里通过该函数取设置
+    # 的局部变量（``settings = get_settings()``）也算消费方。
+    # 不这样做会漏掉「设置只在依赖函数里 return，业务代码通过它读取」的真实消费。
+    settings_factory_files: list[ast.Module] = []
+    parsed: list[ast.Module] = []
     for path in runtime_files:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except SyntaxError:  # pragma: no cover
             continue
+        parsed.append(tree)
+        if _module_exposes_settings(tree):
+            settings_factory_files.append(tree)
+
+    consumed_fields: set[str] = set()
+    consumed_properties: set[str] = set()
+
+    for tree in parsed:
         typed_names = _settings_typed_names(tree)
         instance_attrs = _settings_instance_attributes(tree)
+        if any(tree is factory for factory in settings_factory_files):
+            typed_names |= _settings_factory_local_names(tree)
         if not typed_names and not instance_attrs:
             continue
         for node in ast.walk(tree):

@@ -18,11 +18,13 @@ from aicrypto.api.routers.v1 import (
     anomalies,
     deliveries,
     evaluation,
+    experiments,
     jobs,
     market,
     notifications,
     opportunities,
     predictions,
+    research,
     system,
 )
 
@@ -40,5 +42,8 @@ api_v1_router.include_router(deliveries.router)
 api_v1_router.include_router(agents.router)
 api_v1_router.include_router(notifications.router)
 api_v1_router.include_router(opportunities.router)
+api_v1_router.include_router(research.router)
+api_v1_router.include_router(experiments.router)
+api_v1_router.include_router(experiments.compat_router)
 
 __all__ = ["api_v1_router"]

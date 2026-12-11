@@ -4,6 +4,11 @@ build/
 .env
 .env.*
 !.env.example
+
+# Database backups may contain sensitive data; never commit backup artifacts.
+*.dump
+*.backup
+backups/
 *.log
 .DS_Store
 Thumbs.db

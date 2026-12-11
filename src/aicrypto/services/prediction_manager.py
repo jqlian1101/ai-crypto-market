@@ -43,6 +43,9 @@ class PredictionManager:
         prediction_window_end: dt | None = None,
         expiry_at: dt | None = None,
         signal_ids: list[str] | None = None,
+        published_at: dt | None = None,
+        reference_price: Decimal | None = None,
+        reference_price_at: dt | None = None,
     ) -> Prediction:
         """
         登记单条预测（通常从分析报告提取）
@@ -66,6 +69,11 @@ class PredictionManager:
             prediction_window_end: 预测窗口结束
             expiry_at: 预测到期时刻
             signal_ids: 相关信号列表
+            published_at: 预测发布时刻（PRD 33.2 的 t0）。调用方已知真实发布
+                时刻时必须显式传入：用 ``run.finished_at`` 或当前时刻代替会
+                让基准价的 5 秒新鲜度判定发生偏移。
+            reference_price: 已冻结的基准价 P0（PRD 33.2）
+            reference_price_at: P0 的本地接收时刻 received_at（用于新鲜度追溯）
 
         Returns:
             创建的 Prediction 对象
@@ -73,22 +81,25 @@ class PredictionManager:
         # 生成预测ID（run_id + symbol + uuid 后缀）
         prediction_id = f"{analysis_run_id}:{symbol}:{uuid4().hex[:8]}"
 
-        # 获取分析运行以提取发布时刻
-        result = db.execute(
-            select(AnalysisRunRecord).where(AnalysisRunRecord.run_id == analysis_run_id)
-        )
-        analysis_run = result.scalar_one_or_none()
-        if not analysis_run:
-            raise ValueError(f"Analysis run {analysis_run_id} not found")
-
-        published_at = analysis_run.finished_at or _now()
+        if published_at is not None:
+            resolved_published_at = published_at
+        else:
+            # 兼容路径：调用方未提供发布时刻时退回运行记录的完成时刻。
+            # 新调用方应显式传入 published_at，避免与真实发布时间偏移。
+            result = db.execute(
+                select(AnalysisRunRecord).where(AnalysisRunRecord.run_id == analysis_run_id)
+            )
+            analysis_run = result.scalar_one_or_none()
+            if not analysis_run:
+                raise ValueError(f"Analysis run {analysis_run_id} not found")
+            resolved_published_at = analysis_run.finished_at or _now()
 
         # 创建预测记录
         prediction = Prediction(
             prediction_id=prediction_id,
             analysis_run_id=analysis_run_id,
             signal_ids=signal_ids or [],
-            published_at=published_at,
+            published_at=resolved_published_at,
             symbol=symbol,
             market_type=market_type,
             prediction_window_start=prediction_window_start or _now(),
@@ -101,6 +112,8 @@ class PredictionManager:
             price_target=price_target,
             price_interval_lower=price_interval_lower,
             price_interval_upper=price_interval_upper,
+            reference_price=reference_price,
+            reference_price_at=reference_price_at,
             expiry_at=expiry_at or _now(),
             is_expired=False,
             evaluation_status="PENDING",

@@ -461,15 +461,12 @@
       ——`services/evaluation_aggregator.py`、`domain/evaluation/evaluation_spec.py`，
       迁移 `0014_prediction_evaluations`；前端 `/evaluation/{accuracy,brier,rules,heatmap}`
 - [~] 异动规则评估写入（`anomaly_evaluations`）
-      ——`BatchEvaluationService.evaluate_anomaly_rules` 已按 规则 × 资产 × 市场 × UTC 自然日窗口
-      聚合 `anomaly_events` 并幂等 upsert（`evaluation_id` 确定性生成，逐行先查后写），
-      由 `_execute_evaluation_batch` 每轮调用。**尚无「异动后真实方向」判定 helper**，
-      因此 `correct_count=0`、`sample_size=0`、`accuracy=NULL`、`confidence_level=INSUFFICIENT`，
-      `skipped_count=triggered_count`——不虚构准确率。待补：
-      (1) 按 `ANOMALY_EVAL_HORIZONS`（1h/4h）用已收盘 K 线判定异动后方向并回填 `correct_count`；
-      (2) 事件 `direction` 与 `evaluation_spec.assess_direction` 的映射口径；
-      (3) PRD 30.9.3 草案中的 `anomaly_event_id` / `horizon` / `ret_pct` / `reversal` 等列
-          与现有表结构不一致（本表为规则级聚合），需先定稿口径再改迁移。
+      ——2026-12-11 已实现已收盘 K 线方向判定，按规则版本 × 资产 × 市场 × horizon × UTC 窗口独立聚合；
+      `ANOMALY_EVAL_HORIZONS`（1h/4h）分别统计，未到期、缺口及 NEUTRAL 跳过，revision 与重叠窗口去重；
+      样本不足仍返回 `accuracy=NULL`，不虚构准确率。相关单测 149 项通过。
+      迁移 `0018_anomaly_eval_horizon` 新增 `horizon` / `rule_version` 及分组唯一约束；2026-12-11 已备份并在本地真实数据库执行，字段及约束核对通过。
+      待补真实调度链路验收；PRD 30.9.3 草案的事件级 `anomaly_event_id` / `ret_pct` / `reversal`
+      与现有规则级聚合表的差异仍需定稿，不能认定事件级明细已实现。
 - [ ] 内容质量检查（PRD 5.2.1）
 - [ ] 按 Agent、模型、Prompt、市场状态维度分组
       ——（部分已由 `evaluation_aggregator` 的 Agent × 模型 × 资产分组覆盖，Prompt 维度待补）
@@ -494,8 +491,8 @@
 - [ ] `/performance` 评估面板（与 `/evaluation` 功能重叠，待决定是否合并）
 - [ ] `/notifications/prefs` 推送偏好（后端 `/api/v1/notifications/preferences` 已存在）
 - [ ] `/markets/[symbol]` 市场详情，K 线与指标叠加（后端 `/api/v1/market/candles` 已存在）
-- [~] `/research`：已实现相似行情检索工作台、筛选表单、结果表格及完整加载/错误/空状态；后端 `/api/v1/research/similar` 仍待实现
-- [ ] `/experiments`、`/experiments/[id]`（P1）
+- [x] `/research`（2026-12-11）：已实现鉴权只读 `/api/v1/research/similar`，默认 SPOT/1h/24 根窗口；价格形态 60% + 波动 20% + 成交量 20% 确定性相似度，返回算法版本与分项。仅使用已收盘数据、过滤缺口、不与当前窗口重叠、抑制重复匹配，限制扫描上限；数据不足/无匹配显式提示，表单错误有提示。单元/接口测试与前端类型/组件测试通过；非持久化研究报告、非 OI/Funding 联合检索，不预测未来。
+- [~] `/experiments`、`/experiments/[id]`（2026-12-11）：已接入离线配对实验产物只读列表/详情与真实 API，展示成功失败、耗时、token、成本及逐快照对照。35 项后端测试通过、1 项 Windows 符号链接测试跳过；异步创建、数据库实验模型/通用回测管理仍未实现。
 - [ ] `/paper`（Phase 7–8，暂缓）
 
 **横向要求**
@@ -564,13 +561,14 @@
 
 - [x] **修复调度 tick 与 async daemon 入口错配（L-40）**：已恢复同步 `main() -> int` 单次 tick，由 `scheduler_daemon.py` 负责常驻；新增同步入口、禁用开关、窗口计算/入队/对账回归测试，相关 80 项单测及 Ruff 通过。
 - [ ] **调度真实环境验收（L-40）**：在受控环境确认补数、`job_runs`/分析入队与对账结果；本轮仅完成 mock 单测，不等同全链路运行验收。
-- [~] **预测注册闭环（L-40）**：已修复正常单/多 Agent 报告无条件 `PARTIAL` 的状态语义；无真实降级原因时发布为 `COMPLETE`，`create_report` 不再自动注入降级说明。明确单值中文时长、大小写/空白归一和非法 horizon 隔离已完成；区间/含糊方向仍跳过并记录原因。仍需验证真实 worker → prediction → evaluation 链路。
+- [x] **预测注册闭环（L-40，2026-12-11 受控验收）**：正常单/多 Agent 报告无真实降级时发布为 `COMPLETE`；明确中文时长、方向归一和非法 horizon 隔离已完成。报告登记预测时按显式 `published_at` 冻结发布前 5 秒内的有效成交价与时刻，排除未来/迟到/陈旧成交；缺价保留报告和预测审计记录，并直接标记 `SKIPPED_NO_BASE`。独立 PostgreSQL 已验证窗口计算/幂等入队 → multi worker（模拟模型）→ 预测 → 到期评估写库及重复执行幂等；异动 1h/4h 独立写库通过。真实行情补数、真实模型和常驻进程不在本次受控验收范围。
 - [~] **异动扫描锁模式兼容（L-40）**：已去除 `anomaly_runner` 仅允许 local 的错误限制，并统一采用 `DistributedLock` 配置选择 advisory/local；新增 runner 锁占用/异常释放、Redis 生命周期回归，锁/预测/成本组合 74 项通过，调度锁及 scheduler 相关 95 项通过。真实环境异动落库验收仍待执行。
 - [~] **评估链路补齐（L-40）**：实现空返回评估接口、分组聚合和 anomaly evaluation 写入。
-      本轮已完成 anomaly evaluation 写入闭环（见 P7「异动规则评估写入」）；空返回评估接口由并行改动补齐，仍需异动后方向判定口径。
-- [~] **通知治理闭环（L-40）**：已接通 `DEFERRED` 事件重试、`notification_preferences` 用户偏好和 `NOTIFY_QUIET_HOURS` 静默时段；静默时段不扣配额、不改变事件状态，CRITICAL 按偏好可绕过。仍待死信/失败重试策略、三级配额和真实投递验收。
+      本轮已完成 anomaly evaluation 写入与按 horizon 隔离的异动后方向判定（见 P7「异动规则评估写入」）；空返回评估接口已补齐，迁移 0018 已在本地真实库完成，真实调度链路仍待验收。
+- [~] **通知治理闭环（L-40，2026-12-11 补齐）**：自动投递已消费偏好表 `daily_quota/channel_enabled/delivery_mode`，表不存在时才使用默认值；渠道关闭或路由无可用目标时不扣配额、不发送。当前仅实现飞书，`broadcast/first_success` 均只发送飞书，`severity_routing` 不会将未实现渠道静默降级到飞书。已覆盖退避重试、不可重试错误、耗尽写死信及服务层死信重放；未关联异动的死信不能重新渲染。通知/配额/自检契约针对性回归 58 passed，改动通知模块 Ruff 通过，全部模拟发送。死信列表与手动重发 API 已接入并有模拟重发契约测试；仍待 Dashboard 与调度中心接入死信重放、三级配额、静默时段用户时区核实及真实投递验收；不据此认定完整通知治理完成。
 - [~] **调度补跑/重试、指标埋点、测试隔离与 cost report 断言**：`test_cost_report` 历史行断言已修复并在本地测试库 8 项通过；其余调度真实调用路径、指标及集成测试隔离仍待核实。
-- [ ] **部署入口与数据仓库卫生**：确认 worker/daemon 的运行编排，评估将 30.8MB dump 移出 Git 并确认敏感数据风险。
+- [~] **部署入口与数据仓库卫生（2026-12-11 复核）**：Compose 仅编排数据库/Redis，README 已补充独立进程运行方式；worker 新增 `--mode single|multi`（默认 single）与 `--once`（会消费真实队列任务，并非 dry-run），入口回归 4 项通过。数据库 dump 已从 Git 索引移除并加入 `backups/`、`*.dump`、`*.backup` 忽略规则，本地文件保留；历史提交未重写。14:28 复验 Docker PostgreSQL/Redis 已 healthy，本地库备份后由 0015 升至 0018，字段与约束核对通过；应用 TestClient 使用真实依赖验证 `/health`、`/ready` 均 200。独立 HTTP 服务及常驻进程验收仍未完成。生产进程管理器的健康检查、自动重启和日志仍待验证。
+- [x] **通知自检统一响应（2026-12-11）**：`POST /api/v1/notifications/test` 现在返回 `data/meta` 信封，模拟投递契约测试通过；未发送真实消息。
 - [ ] **重新核实上一轮审计中的前端/CI/指标结论（L-41）**，确认后再改动。
 
 ## 建议执行顺序

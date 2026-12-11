@@ -111,6 +111,17 @@ def _mock_transport() -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
+@pytest.fixture(autouse=True)
+def frozen_time():
+    from aicrypto.common.clock import FrozenClock, reset_clock, set_clock
+
+    set_clock(FrozenClock(AS_OF))
+    try:
+        yield
+    finally:
+        reset_clock()
+
+
 @pytest.fixture
 def db_env():
     url = os.getenv("ANALYSIS_TEST_DATABASE_URL")
@@ -181,21 +192,56 @@ def _seed(db: Session) -> str:
                 source="REST",
             )
         )
-    run_id = "run_e2e_multi"
+    # 使用真实调度窗口计算、调度记录与入队服务，重复入队必须复用同一运行。
+    from scripts.run_scheduler import _record_dispatch
+
+    from aicrypto.infrastructure.database.models.market import MarketTrade
+    from aicrypto.infrastructure.database.models.scheduler import ScheduledJob
+    from aicrypto.services.scheduler_core import JobSchedule, compute_backfill_windows
+    from aicrypto.services.scheduler_enqueue import enqueue_analysis
+
+    job_id = "acceptance_multi"
     db.add(
-        AnalysisRunRecord(
-            run_id=run_id,
-            analysis_id="ana_e2e_multi",
-            symbol="E2EMULTIUSDT",
-            market_type="SPOT",
-            trigger="MANUAL",
-            status="QUEUED",
-            analysis_mode="LIVE",
-            created_at=moment,
+        ScheduledJob(
+            job_id=job_id,
+            job_type="CRON",
+            cron_expr="* * * * *",
+            updated_at=moment,
         )
     )
     db.flush()
-    return run_id
+    schedule = JobSchedule(job_id, "CRON", "* * * * *", None, "UTC", 3600, True)
+    windows, _ = compute_backfill_windows(schedule, now=moment, last_success_at=None)
+    assert windows
+    job_run_id = _record_dispatch(db, windows[-1], moment)
+    kwargs = {
+        "symbol": "E2EMULTIUSDT",
+        "market_type": "SPOT",
+        "job_id": job_id,
+        "scheduled_at": windows[-1].scheduled_at,
+        "job_run_id": job_run_id,
+        "now": moment,
+    }
+    run = enqueue_analysis(db, **kwargs)
+    repeated = enqueue_analysis(db, **kwargs)
+    assert repeated["run_id"] == run["run_id"]
+    trade_at = moment - dt.timedelta(seconds=1)
+    db.add(
+        MarketTrade(
+            exchange="binance",
+            symbol="E2EMULTIUSDT",
+            market_type="SPOT",
+            trade_id=1,
+            price=Decimal("100"),
+            quantity=Decimal("1"),
+            quote_quantity=Decimal("100"),
+            is_taker_buy=True,
+            exchange_ts=trade_at,
+            received_at=trade_at,
+        )
+    )
+    db.flush()
+    return run["run_id"]
 
 
 def test_process_one_multi_publishes_report_end_to_end(
@@ -247,7 +293,9 @@ def test_process_one_multi_publishes_report_end_to_end(
     from aicrypto.infrastructure.database.models.report import AnalysisReportRecord
 
     report = db_env.scalars(
-        select(AnalysisReportRecord).where(AnalysisReportRecord.analysis_id == "ana_e2e_multi")
+        select(AnalysisReportRecord).where(
+            AnalysisReportRecord.analysis_id == db_env.get(AnalysisRunRecord, run_id).analysis_id
+        )
     ).first()
     assert report is not None, "报告必须真的发布"
 
@@ -276,6 +324,10 @@ def test_process_one_multi_publishes_report_end_to_end(
     assert float(prediction.probability_flat) == 0.2
     assert prediction.evaluation_status == "PENDING"
     assert prediction.expiry_at - prediction.prediction_window_start == dt.timedelta(hours=4)
+    assert prediction.reference_price == Decimal("100")
+    assert prediction.reference_price_at.replace(tzinfo=dt.UTC) <= prediction.published_at.replace(
+        tzinfo=dt.UTC
+    )
 
     # ---- 3. 落库 ----
     runs = list(db_env.scalars(select(AgentRun)))
@@ -296,6 +348,49 @@ def test_process_one_multi_publishes_report_end_to_end(
     linked = [row for row in model_runs if row.agent_run_id]
     assert len(linked) == 7, "每次调用的 agent_run_id 都必须接上 agent_runs"
 
+    # ---- 5. 到期评估真实写库，重复执行不重复评估 ----
+    from aicrypto.infrastructure.database.models.evaluation import PredictionEvaluation
+    from aicrypto.services.batch_evaluation import BatchEvaluationService
+
+    end = prediction.prediction_window_end
+    db_env.add(
+        MarketCandle(
+            exchange="binance",
+            symbol=prediction.symbol,
+            market_type=prediction.market_type,
+            timeframe="1m",
+            open_time=end - dt.timedelta(minutes=1),
+            close_time=end,
+            open=Decimal("100"),
+            high=Decimal("103"),
+            low=Decimal("99"),
+            close=Decimal("102"),
+            volume=Decimal("5"),
+            quote_volume=Decimal("510"),
+            trades_count=10,
+            exchange_ts=end,
+            received_at=end,
+            processed_at=end,
+            is_closed=True,
+            source="REST",
+        )
+    )
+    db_env.flush()
+    stats = BatchEvaluationService.evaluate_batch(db_env, as_of=end + dt.timedelta(minutes=1))
+    assert stats == {"marked_expired": 1, "evaluated": 1, "failed": 0, "skipped": 0}
+    evaluation = db_env.scalars(
+        select(PredictionEvaluation).where(
+            PredictionEvaluation.prediction_id == prediction.prediction_id,
+        )
+    ).one()
+    assert evaluation.is_valid
+    assert evaluation.direction_actual_label == "UP"
+    assert evaluation.direction_is_correct
+    assert evaluation.brier_is_valid
+    assert prediction.evaluation_status == "COMPLETED"
+    repeated = BatchEvaluationService.evaluate_batch(db_env, as_of=end + dt.timedelta(minutes=2))
+    assert repeated["evaluated"] == 0
+
 
 def test_process_one_multi_fails_loudly_when_master_fails(
     db_env: Session,
@@ -307,7 +402,7 @@ def test_process_one_multi_fails_loudly_when_master_fails(
     那会让读者以为「多 Agent 达成了一致」，而实际上没人做过综合。
     """
     settings = _settings()
-    _seed(db_env)
+    run_id = _seed(db_env)
 
     @contextmanager
     def scope(_settings: Any):
@@ -350,7 +445,9 @@ def test_process_one_multi_fails_loudly_when_master_fails(
     from aicrypto.infrastructure.database.models.report import AnalysisReportRecord
 
     report = db_env.scalars(
-        select(AnalysisReportRecord).where(AnalysisReportRecord.analysis_id == "ana_e2e_multi")
+        select(AnalysisReportRecord).where(
+            AnalysisReportRecord.analysis_id == db_env.get(AnalysisRunRecord, run_id).analysis_id
+        )
     ).first()
     assert report is None, "Master 失败时不得发布报告"
 

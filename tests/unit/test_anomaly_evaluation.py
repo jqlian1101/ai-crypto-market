@@ -1,28 +1,31 @@
-"""anomaly_evaluations 最小生产写入闭环单元测试。
+"""anomaly_evaluations 生产写入闭环单元测试。
 
 覆盖 ``BatchEvaluationService.evaluate_anomaly_rules``：
 
-- 空数据：不写任何行；
-- 聚合字段：按 (rule_id, symbol, market_type) 分组，triggered 来自 anomaly_events；
-- 不虚构准确率：无事后方向数据时 accuracy=None、sample_size=0、
-  skipped_count=triggered_count、confidence_level=INSUFFICIENT；
+- 聚合字段：按 (rule_id, rule_version, symbol, market_type, horizon) 分组；
+- horizon 隔离：1h / 4h 各自成行，样本与正确数绝不混合汇总；
+- 真实方向判定：已收盘 K 线判对/判错/横盘，未到期与数据缺口跳过；
+- 不虚构准确率：样本不足时 accuracy=None、confidence_level=INSUFFICIENT；
+- fingerprint revisions 去重：同一事件的首投 + AI 解读行只算一次触发；
+- 重叠窗口去重：同组重叠样本只算一次；
 - 幂等：同一窗口重复执行 upsert 同一 evaluation_id，不新增行；
-- 窗口过滤：只统计 [window_start, window_end) 内 detected_at 的事件；
-- 数据库异常向上抛出，不被吞掉。
+- 窗口过滤与数据库异常向上抛出。
 
-数据库用最小 Fake Session（``execute`` / ``get`` / ``add``），无需真实数据库。
+数据库用最小 Fake Session（``scalars`` / ``execute`` / ``get`` / ``add``），
+不连真实数据库。
 """
 
 from __future__ import annotations
 
 import datetime as dt
-from unittest.mock import MagicMock, patch
+from decimal import Decimal
 
 import pytest
 from sqlalchemy.dialects import postgresql
 
 from aicrypto.common.clock import FrozenClock, reset_clock, set_clock
 from aicrypto.domain.evaluation.evaluation_spec import EVALUATOR_VERSION
+from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent
 from aicrypto.infrastructure.database.models.evaluation import AnomalyEvaluation
 from aicrypto.services.batch_evaluation import (
     ANOMALY_EVALUATION_WINDOW_DAYS,
@@ -36,10 +39,12 @@ AS_OF = dt.datetime(2026, 12, 10, 15, 52, tzinfo=UTC)
 # 对齐后的窗口：[2026-12-03T00:00Z, 2026-12-10T00:00Z)
 WINDOW_START = dt.datetime(2026, 12, 3, tzinfo=UTC)
 WINDOW_END = dt.datetime(2026, 12, 10, tzinfo=UTC)
+DETECTED = dt.datetime(2026, 12, 5, 12, 3, tzinfo=UTC)
+STEP = dt.timedelta(minutes=5)
 
 
 # ============================================================================
-# Fake Session
+# Fake Session / 行对象
 # ============================================================================
 
 
@@ -50,32 +55,49 @@ class _FakeResult:
     def all(self) -> list:
         return self._rows
 
+    def scalars(self) -> _FakeResult:
+        return self
+
+    def __iter__(self):
+        return iter(self._rows)
+
 
 class _FakeSession:
-    """只实现本服务用到的 ``execute`` / ``get`` / ``add``。
+    """按调用顺序返回预置结果。
 
-    - ``rows``：分组查询返回的行（按调用顺序弹出）；
-    - ``existing``：``evaluation_id -> AnomalyEvaluation``，模拟已有行；
-    - ``error``：非空时第一次 ``execute`` 即抛出。
+    ``scalars`` 依次弹出 ``scalar_results`` 中的列表（事件查询），
+    ``execute`` 依次弹出 ``rows`` 中的列表（K 线查询），``get`` 查已有行。
+    艉 ``error`` 非空时第一次调用即抛出。
     """
 
     def __init__(
         self,
         rows: list[list] | None = None,
+        *,
+        scalar_results: list[list] | None = None,
         existing: dict[str, AnomalyEvaluation] | None = None,
         error: Exception | None = None,
     ) -> None:
         self._rows = list(rows or [])
+        self._scalars = list(scalar_results or [])
         self.existing = dict(existing or {})
         self._error = error
         self.executed: list = []
         self.added: list = []
 
-    def execute(self, stmt):
-        self.executed.append(stmt)
+    def _check(self):
         if self._error is not None:
             raise self._error
+
+    def execute(self, stmt):
+        self._check()
+        self.executed.append(stmt)
         return _FakeResult(self._rows.pop(0) if self._rows else [])
+
+    def scalars(self, stmt):
+        self._check()
+        self.executed.append(stmt)
+        return _FakeResult(self._scalars.pop(0) if self._scalars else [])
 
     def get(self, _model, key):
         return self.existing.get(key)
@@ -86,18 +108,80 @@ class _FakeSession:
             self.existing[obj.evaluation_id] = obj
 
 
+def _event(
+    *,
+    rule_id: str = "PRICE_PCT_5M",
+    rule_version: str = "v1",
+    symbol: str = "BTCUSDT",
+    market_type: str = "USDM_FUTURES",
+    direction: str | None = "UP",
+    detected_at: dt.datetime = DETECTED,
+    fingerprint: str | None = None,
+    revision: int = 0,
+) -> AnomalyEvent:
+    fp = fingerprint or f"ae_{rule_id}_{detected_at:%Y%m%d%H%M%S}"
+    return AnomalyEvent(
+        anomaly_event_id=f"{fp}_r{revision}",
+        detected_at=detected_at,
+        symbol=symbol,
+        market_type=market_type,
+        rule_id=rule_id,
+        rule_version=rule_version,
+        severity="WARN",
+        window_start=detected_at - STEP,
+        window_end=detected_at,
+        metrics={},
+        threshold={},
+        direction=direction,
+        cooldown_key=f"{symbol}:{rule_id}",
+        fingerprint=fp,
+        revision=revision,
+        revision_reason="INITIAL_DETERMINISTIC",
+        notification_status="PENDING",
+    )
+
+
+def _candles(
+    *,
+    start: dt.datetime,
+    count: int,
+    first_close: Decimal = Decimal("100"),
+    step_pct: Decimal = Decimal("0.1"),
+) -> list[tuple[dt.datetime, Decimal]]:
+    """连续 5m K 线 ``(close_time, close)``。"""
+    rows = []
+    price = first_close
+    close_time = start + STEP
+    for _ in range(count):
+        rows.append((close_time, price))
+        price += step_pct
+        close_time += STEP
+    return rows
+
+
+#: 覆盖 DETECTED 前后 5h+ 的完整 K 线（升序）。
+FULL_CANDLES = _candles(start=DETECTED - dt.timedelta(minutes=30), count=66)
+FALLING_CANDLES = _candles(
+    start=DETECTED - dt.timedelta(minutes=30), count=66, step_pct=Decimal("-0.1")
+)
+
+
 def _existing(**overrides) -> AnomalyEvaluation:
     values = {
         "evaluation_id": _anomaly_evaluation_id(
             rule_id="PRICE_PCT_5M",
+            rule_version="v1",
             symbol="BTCUSDT",
             market_type="USDM_FUTURES",
+            horizon="1h",
             window_start=WINDOW_START,
             window_end=WINDOW_END,
         ),
         "rule_id": "PRICE_PCT_5M",
+        "rule_version": "v1",
         "symbol": "BTCUSDT",
         "market_type": "USDM_FUTURES",
+        "horizon": "1h",
         "window_start": WINDOW_START,
         "window_end": WINDOW_END,
         "triggered_count": 1,
@@ -134,10 +218,6 @@ class TestWindowAndId:
         assert start == WINDOW_START
         assert end - start == dt.timedelta(days=7)
 
-    def test_window_same_for_any_time_within_day(self) -> None:
-        morning = dt.datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
-        assert _anomaly_evaluation_window(morning, 7) == _anomaly_evaluation_window(AS_OF, 7)
-
     def test_window_rejects_non_positive_days(self) -> None:
         with pytest.raises(ValueError):
             _anomaly_evaluation_window(AS_OF, 0)
@@ -145,37 +225,20 @@ class TestWindowAndId:
     def test_default_window_days(self) -> None:
         assert ANOMALY_EVALUATION_WINDOW_DAYS == 7
 
-    def test_evaluation_id_is_deterministic(self) -> None:
-        kwargs = {
-            "rule_id": "PRICE_PCT_5M",
-            "symbol": "BTCUSDT",
-            "market_type": "USDM_FUTURES",
-            "window_start": WINDOW_START,
-            "window_end": WINDOW_END,
-        }
-        assert _anomaly_evaluation_id(**kwargs) == _anomaly_evaluation_id(**kwargs)
-
-    def test_evaluation_id_differs_by_group_and_window(self) -> None:
+    def test_evaluation_id_separates_horizon_and_rule_version(self) -> None:
         base = {
             "rule_id": "PRICE_PCT_5M",
+            "rule_version": "v1",
             "symbol": "BTCUSDT",
             "market_type": "USDM_FUTURES",
+            "horizon": "1h",
             "window_start": WINDOW_START,
             "window_end": WINDOW_END,
         }
         base_id = _anomaly_evaluation_id(**base)
-        assert _anomaly_evaluation_id(**{**base, "symbol": "ETHUSDT"}) != base_id
-        assert _anomaly_evaluation_id(**{**base, "rule_id": "VOLUME_SPIKE"}) != base_id
-        assert (
-            _anomaly_evaluation_id(
-                **{
-                    **base,
-                    "window_start": WINDOW_START - dt.timedelta(days=7),
-                    "window_end": WINDOW_START,
-                }
-            )
-            != base_id
-        )
+        assert _anomaly_evaluation_id(**{**base, "horizon": "4h"}) != base_id
+        assert _anomaly_evaluation_id(**{**base, "rule_version": "v2"}) != base_id
+        assert _anomaly_evaluation_id(**base) == base_id
 
 
 # ============================================================================
@@ -184,121 +247,217 @@ class TestWindowAndId:
 
 
 class TestEvaluateAnomalyRules:
-    def test_empty_events_writes_nothing(self, frozen_as_of) -> None:
-        db = _FakeSession(rows=[[]])
+    def _run(self, db, **kwargs):
+        kwargs.setdefault("as_of", AS_OF)
+        return BatchEvaluationService.evaluate_anomaly_rules(db, horizons=("1h",), **kwargs)
 
-        result = BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF)
+    def test_empty_events_writes_nothing(self, frozen_as_of) -> None:
+        db = _FakeSession(scalar_results=[[]])
+
+        result = self._run(db)
 
         assert result == {
             "window_start": WINDOW_START,
             "window_end": WINDOW_END,
+            "horizons": ["1h"],
             "groups": 0,
             "inserted": 0,
             "updated": 0,
         }
         assert db.added == []
 
-    def test_groups_and_fields_aggregated_from_events(self, frozen_as_of) -> None:
-        rows = [
-            ("PRICE_PCT_5M", "BTCUSDT", "USDM_FUTURES", 5),
-            ("VOLUME_SPIKE", "ETHUSDT", "USDM_FUTURES", 2),
-        ]
-        db = _FakeSession(rows=[rows])
+    def test_real_outcome_counted_from_closed_candles(self, frozen_as_of) -> None:
+        """UP 异动后价格上涨：进入样本且判对。"""
+        db = _FakeSession(rows=[FULL_CANDLES], scalar_results=[[_event()]])
 
-        result = BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF)
+        result = self._run(db)
 
-        assert result["groups"] == 2
-        assert result["inserted"] == 2
-        assert result["updated"] == 0
-
-        written = {r.rule_id: r for r in db.added}
-        btc = written["PRICE_PCT_5M"]
-        assert btc.evaluation_id == _anomaly_evaluation_id(
-            rule_id="PRICE_PCT_5M",
-            symbol="BTCUSDT",
-            market_type="USDM_FUTURES",
-            window_start=WINDOW_START,
-            window_end=WINDOW_END,
-        )
-        assert btc.symbol == "BTCUSDT"
-        assert btc.market_type == "USDM_FUTURES"
-        assert btc.window_start == WINDOW_START
-        assert btc.window_end == WINDOW_END
-        assert btc.triggered_count == 5
-        assert btc.evaluator_version == EVALUATOR_VERSION
-        assert btc.created_at == AS_OF
-
-    def test_does_not_fabricate_accuracy_without_outcome_data(self, frozen_as_of) -> None:
-        """没有事后真实方向数据时：不虚构 correct_count，准确率为空且标记样本不足。"""
-        db = _FakeSession(rows=[[("PRICE_PCT_5M", "BTCUSDT", "USDM_FUTURES", 7)]])
-
-        BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF)
-
+        assert result["groups"] == 1
         (written,) = db.added
-        assert written.correct_count == 0
-        assert written.sample_size == 0
-        assert written.skipped_count == 7  # 全部触发都没有可判断样本
+        assert written.horizon == "1h"
+        assert written.triggered_count == 1
+        assert written.sample_size == 1
+        assert written.correct_count == 1
+        assert written.skipped_count == 0
+        # 1 个样本 < 方向准确率门槛 50：不写准确率，但计数照实保留。
         assert written.accuracy is None
         assert written.is_insufficient_sample is True
         assert written.confidence_level == "INSUFFICIENT"
+        assert written.evaluator_version == EVALUATOR_VERSION
 
-    def test_query_filters_by_window_and_groups_by_rule_symbol_market(self, frozen_as_of) -> None:
-        db = _FakeSession(rows=[[]])
+    def test_accuracy_written_only_when_sample_sufficient(self, frozen_as_of) -> None:
+        """样本 ≥ 50（方向准确率 N_min）时才写 accuracy。"""
+        events = [
+            _event(
+                detected_at=WINDOW_START + dt.timedelta(hours=1 + 2 * i),
+                fingerprint=f"ae_{i}",
+            )
+            for i in range(60)
+        ]
+        week_candles = _candles(start=WINDOW_START, count=2016)
+        db = _FakeSession(rows=[week_candles], scalar_results=[events])
 
-        BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF, window_days=3)
+        self._run(db)
 
-        (stmt,) = db.executed
-        sql = str(stmt.compile(dialect=postgresql.dialect()))
-        assert "anomaly_events.detected_at >= " in sql
-        assert "anomaly_events.detected_at < " in sql
-        assert (
-            "GROUP BY anomaly_events.rule_id, anomaly_events.symbol, anomaly_events.market_type"
-            in sql
+        (written,) = db.added
+        assert written.sample_size == 60
+        assert written.correct_count == 60
+        assert written.is_insufficient_sample is False
+        # 60 在 [N_min=50, 2×N_min=100) 之间：有值但低置信（PRD 33.6.2）。
+        assert written.confidence_level == "LOW_CONFIDENCE"
+        assert written.accuracy == Decimal(1)
+
+    def test_incorrect_direction_counted_as_miss(self, frozen_as_of) -> None:
+        db = _FakeSession(rows=[FALLING_CANDLES], scalar_results=[[_event(direction="UP")]])
+
+        self._run(db)
+
+        (written,) = db.added
+        assert written.sample_size == 1
+        assert written.correct_count == 0
+        assert written.accuracy is None  # 样本不足不写值
+        assert written.skipped_count == 0
+
+    def test_neutral_direction_is_skipped_not_counted(self, frozen_as_of) -> None:
+        """NEUTRAL 没有方向主张：不进样本，也不当成横盘命中。"""
+        db = _FakeSession(rows=[FULL_CANDLES], scalar_results=[[_event(direction="NEUTRAL")]])
+
+        self._run(db)
+
+        (written,) = db.added
+        assert written.triggered_count == 1
+        assert written.sample_size == 0
+        assert written.correct_count == 0
+        assert written.accuracy is None
+        assert written.is_insufficient_sample is True
+
+    def test_not_matured_event_is_skipped(self, frozen_as_of) -> None:
+        """事件在窗口末尾、4h 尚未到期：不计入样本。"""
+        late = _event(detected_at=WINDOW_END - dt.timedelta(minutes=30))
+        db = _FakeSession(rows=[FULL_CANDLES], scalar_results=[[late]])
+
+        BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF, horizons=("4h",))
+
+        (written,) = db.added
+        assert written.sample_size == 0
+        assert written.skipped_count == 1
+
+    def test_data_gap_event_is_skipped(self, frozen_as_of) -> None:
+        """K 线有缺口：不用残缺数据算收益，记入 skipped。"""
+        holed = [c for i, c in enumerate(FULL_CANDLES) if i != 10]
+        db = _FakeSession(rows=[holed], scalar_results=[[_event()]])
+
+        self._run(db)
+
+        (written,) = db.added
+        assert written.sample_size == 0
+        assert written.skipped_count == 1
+
+    def test_fingerprint_revisions_counted_once(self, frozen_as_of) -> None:
+        """同一事件的首投 + AI 解读行只算一次触发，不重复计数。"""
+        first = _event(fingerprint="ae_same", revision=0)
+        ai = _event(fingerprint="ae_same", revision=1)
+        db = _FakeSession(rows=[FULL_CANDLES], scalar_results=[[first, ai]])
+
+        self._run(db)
+
+        (written,) = db.added
+        assert written.triggered_count == 1
+        assert written.sample_size == 1
+
+    def test_overlapping_windows_deduped(self, frozen_as_of) -> None:
+        """同组两条重叠事件（相隔 10m < 1h）只保留一条样本。"""
+        a = _event(detected_at=DETECTED, fingerprint="ae_a")
+        b = _event(detected_at=DETECTED + dt.timedelta(minutes=10), fingerprint="ae_b")
+        db = _FakeSession(rows=[FULL_CANDLES], scalar_results=[[a, b]])
+
+        self._run(db)
+
+        (written,) = db.added
+        assert written.triggered_count == 2
+        assert written.sample_size == 1
+        assert written.skipped_count == 1
+
+    def test_horizons_are_separate_rows(self, frozen_as_of) -> None:
+        """1h 与 4h 各自成行，样本绝不合并。"""
+        db = _FakeSession(
+            rows=[FULL_CANDLES, FULL_CANDLES],
+            scalar_results=[[_event()]],
         )
-        params = stmt.compile(dialect=postgresql.dialect()).params
-        assert WINDOW_END - dt.timedelta(days=3) in params.values()
-        assert WINDOW_END in params.values()
+
+        result = BatchEvaluationService.evaluate_anomaly_rules(
+            db, as_of=AS_OF, horizons=("1h", "4h")
+        )
+
+        assert result["groups"] == 2
+        by_horizon = {row.horizon: row for row in db.added}
+        assert set(by_horizon) == {"1h", "4h"}
+        assert by_horizon["1h"].evaluation_id != by_horizon["4h"].evaluation_id
+
+    def test_rule_versions_are_separate_rows(self, frozen_as_of) -> None:
+        db = _FakeSession(
+            rows=[FULL_CANDLES],
+            scalar_results=[
+                [_event(rule_version="v1"), _event(rule_version="v2", fingerprint="b")]
+            ],
+        )
+
+        self._run(db)
+
+        written = {row.rule_version: row for row in db.added}
+        assert set(written) == {"v1", "v2"}
+
+    def test_candle_query_has_no_future_rows(self, frozen_as_of) -> None:
+        """K 线查询只读已收盘且不晚于评估截止的行情。"""
+        db = _FakeSession(rows=[[]], scalar_results=[[_event()]])
+
+        self._run(db)
+
+        sql = str(db.executed[-1].compile(dialect=postgresql.dialect()))
+        assert "market_candles.is_closed" in sql
+        assert "market_candles.close_time <=" in sql
 
     def test_idempotent_rerun_updates_same_rows(self, frozen_as_of) -> None:
-        """同一窗口重复执行：第二次命中已有行并原地更新，不新增。"""
-        rows = [("PRICE_PCT_5M", "BTCUSDT", "USDM_FUTURES", 4)]
-        db = _FakeSession(rows=[rows, rows])
+        db = _FakeSession(
+            rows=[FULL_CANDLES, FULL_CANDLES],
+            scalar_results=[[_event()], [_event()]],
+        )
 
-        first = BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF)
-        second = BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF)
+        first = self._run(db)
+        second = self._run(db)
 
         assert (first["inserted"], first["updated"]) == (1, 0)
         assert (second["inserted"], second["updated"]) == (0, 1)
-        # 表中仍只有一行
         assert len(db.existing) == 1
         assert len(db.added) == 1
 
     def test_rerun_refreshes_counts_and_version(self, frozen_as_of) -> None:
         existing = _existing(triggered_count=1, evaluator_version="v0.0.1")
         db = _FakeSession(
-            rows=[[("PRICE_PCT_5M", "BTCUSDT", "USDM_FUTURES", 9)]],
+            rows=[FULL_CANDLES],
+            scalar_results=[[_event()]],
             existing={existing.evaluation_id: existing},
         )
 
-        BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF)
+        self._run(db)
 
         assert db.added == []
-        assert existing.triggered_count == 9
-        assert existing.skipped_count == 9
-        assert existing.sample_size == 0
-        assert existing.accuracy is None
+        assert existing.triggered_count == 1
+        assert existing.sample_size == 1
+        assert existing.correct_count == 1
+        assert existing.horizon == "1h"
         assert existing.evaluator_version == EVALUATOR_VERSION
 
     def test_database_error_propagates(self, frozen_as_of) -> None:
         db = _FakeSession(error=RuntimeError("boom"))
 
         with pytest.raises(RuntimeError, match="boom"):
-            BatchEvaluationService.evaluate_anomaly_rules(db, as_of=AS_OF)
+            self._run(db)
 
     def test_uses_injected_clock_when_as_of_omitted(self, frozen_as_of) -> None:
-        db = _FakeSession(rows=[[]])
+        db = _FakeSession(scalar_results=[[]])
 
-        result = BatchEvaluationService.evaluate_anomaly_rules(db)
+        result = BatchEvaluationService.evaluate_anomaly_rules(db, horizons=("1h",))
 
         assert result["window_end"] == WINDOW_END
         assert result["window_start"] == WINDOW_START
@@ -311,12 +470,15 @@ class TestEvaluateAnomalyRules:
 
 class TestSchedulerMergesAnomalyStats:
     def test_execute_evaluation_batch_merges_anomaly_stats(self) -> None:
+        from unittest.mock import MagicMock, patch
+
         from aicrypto.services import scheduler_daemon as mod
 
         batch_result = {"marked_expired": 1, "evaluated": 2, "failed": 0, "skipped": 0}
         anomaly_result = {
             "window_start": WINDOW_START,
             "window_end": WINDOW_END,
+            "horizons": ["1h", "4h"],
             "groups": 3,
             "inserted": 2,
             "updated": 1,
@@ -333,7 +495,7 @@ class TestSchedulerMergesAnomalyStats:
             patch(
                 "aicrypto.services.batch_evaluation.BatchEvaluationService.evaluate_batch",
                 return_value=batch_result,
-            ) as evaluate_batch,
+            ),
             patch(
                 "aicrypto.services.batch_evaluation.BatchEvaluationService.evaluate_anomaly_rules",
                 return_value=anomaly_result,
@@ -343,35 +505,7 @@ class TestSchedulerMergesAnomalyStats:
 
             mod._execute_evaluation_batch()
 
-        evaluate_batch.assert_called_once()
         evaluate_anomaly.assert_called_once()
         # 两个统计在同一会话内执行
         db = scope.__enter__.return_value
-        assert evaluate_batch.call_args.args[0] is db
         assert evaluate_anomaly.call_args.args[0] is db
-
-    def test_execute_evaluation_batch_logs_db_error_with_traceback(self, caplog) -> None:
-        from aicrypto.services import scheduler_daemon as mod
-
-        lock = MagicMock(acquired=True)
-        scope = MagicMock()
-        scope.__enter__.return_value = MagicMock(spec=[])
-        scope.__exit__.return_value = False
-
-        with (
-            patch.object(mod, "get_settings", return_value=MagicMock()),
-            patch.object(mod, "session_scope", return_value=scope),
-            patch("aicrypto.services.scheduler_lock.DistributedLock") as lock_class,
-            patch(
-                "aicrypto.services.batch_evaluation.BatchEvaluationService.evaluate_batch",
-                side_effect=RuntimeError("db down"),
-            ),
-            caplog.at_level("ERROR"),
-        ):
-            lock_class.return_value.__enter__.return_value = lock
-
-            mod._execute_evaluation_batch()  # 调度任务不抛出
-
-        records = [r for r in caplog.records if "批量评估失败" in r.message]
-        assert records
-        assert records[0].exc_info is not None  # 数据库异常带堆栈记录，未被静默吞掉

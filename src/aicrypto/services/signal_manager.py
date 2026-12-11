@@ -8,11 +8,9 @@
 """
 
 from datetime import datetime as dt
-from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import and_, desc, select
 from sqlalchemy.orm import Session
 
 from aicrypto.common.clock import now as clock_now
@@ -20,8 +18,8 @@ from aicrypto.domain.evaluation.evaluation_spec import (
     REFERENCE_PRICE_MAX_STALENESS_SECONDS,
 )
 from aicrypto.infrastructure.database.models.evaluation import Signal
-from aicrypto.infrastructure.database.models.market import MarketTrade
 from aicrypto.infrastructure.logging import get_logger
+from aicrypto.services.reference_price import get_reference_price
 
 logger = get_logger(__name__)
 
@@ -83,14 +81,16 @@ class SignalManager:
             published_at = clock_now()
 
         # 获取基准价 P0：已接收的最新成交价，新鲜度 ≤5s
-        reference_price_data = SignalManager._get_reference_price(
-            db, symbol, market_type, published_at
+        reference_price_data = get_reference_price(
+            db, symbol=symbol, market_type=market_type, published_at=published_at
         )
 
-        if not reference_price_data:
+        if reference_price_data is None:
             raise ValueError(f"Cannot get reference price for {symbol} at {published_at}")
 
-        reference_price, reference_price_at, reference_price_source = reference_price_data
+        reference_price = reference_price_data.price
+        reference_price_at = reference_price_data.at
+        reference_price_source = reference_price_data.source
 
         # 检验新鲜度
         staleness = (published_at - reference_price_at).total_seconds()
@@ -150,43 +150,3 @@ class SignalManager:
         )
 
         return signal
-
-    @staticmethod
-    def _get_reference_price(
-        db: Session,
-        symbol: str,
-        market_type: str,
-        published_at: dt,
-    ) -> tuple[Decimal, dt, str] | None:
-        """
-        获取基准价 P0（已接收的最新成交价）
-
-        搜索范围：published_at 之前 ≤5 秒内的成交
-
-        Returns:
-            (价格, 成交时刻, 来源) 或 None
-        """
-        # 搜索最近 5 秒内的成交
-        window_start = published_at - timedelta(seconds=REFERENCE_PRICE_MAX_STALENESS_SECONDS)
-
-        stmt = (
-            select(MarketTrade)
-            .where(
-                and_(
-                    MarketTrade.symbol == symbol,
-                    MarketTrade.market_type == market_type,
-                    MarketTrade.received_at <= published_at,
-                    MarketTrade.received_at >= window_start,
-                )
-            )
-            .order_by(desc(MarketTrade.received_at))
-            .limit(1)
-        )
-
-        result = db.execute(stmt)
-        trade = result.scalar_one_or_none()
-
-        if trade:
-            return (trade.price, trade.received_at, "market_trades")
-
-        return None

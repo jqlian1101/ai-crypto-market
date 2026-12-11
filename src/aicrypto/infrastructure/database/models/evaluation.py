@@ -15,7 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from aicrypto.infrastructure.database.base import Base, pk
+from aicrypto.infrastructure.database.base import Base, pk, uq
 
 # ============================================================================
 # signals 表（PRD 30.9.1）
@@ -247,6 +247,19 @@ class AnomalyEvaluation(Base):
     window_end: Mapped[dt] = mapped_column(nullable=False)
     """ 评估窗口（通常周或月） """
 
+    horizon: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """ 事后表现评估窗口（ANOMALY_EVAL_HORIZONS，如 '1h' / '4h'）。
+
+    每个 horizon 独立一行：不同窗口长度的方向命中不可比，绝不能混合汇总。
+    历史行（口径升级前写入）为 NULL，不参与按 horizon 的排名。
+    """
+
+    rule_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """ 触发事件的规则版本（``anomaly_events.rule_version``）。
+
+    规则阈值变更会改变触发语义，同一 rule_id 的不同版本必须分开统计。
+    """
+
     # 触发与评估统计
     triggered_count: Mapped[int] = mapped_column(nullable=False, default=0)
     """ 窗口内触发次数 """
@@ -278,6 +291,16 @@ class AnomalyEvaluation(Base):
 
     __table_args__ = (
         pk("pk_anomaly_evaluations", "evaluation_id"),
+        uq(
+            "rule_id",
+            "rule_version",
+            "symbol",
+            "market_type",
+            "horizon",
+            "window_start",
+            "window_end",
+            name="uq_anomaly_eval_group_window",
+        ),
         Index(
             "idx_anomaly_eval_rule_symbol_window",
             "rule_id",

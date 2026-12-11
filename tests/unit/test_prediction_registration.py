@@ -19,6 +19,7 @@ from aicrypto.services.prediction_registration import (
     register_from_report,
     skip_reason,
 )
+from aicrypto.services.reference_price import ReferencePrice
 
 PUBLISHED = dt.datetime(2026, 12, 1, 12, 0, tzinfo=None)
 
@@ -168,14 +169,38 @@ class TestRegisterFromReport:
         content: AnalysisReportContent,
         *,
         degraded_reason: str | None = None,
-    ) -> tuple[str | None, list[dict[str, object]]]:
+        base: ReferencePrice | None = ReferencePrice(
+            price=Decimal("42000.5"), at=PUBLISHED, source="market_trades"
+        ),
+        price_error: Exception | None = None,
+    ) -> tuple[str | None, list[dict[str, object]], list[object]]:
         calls: list[dict[str, object]] = []
+        registered: list[object] = []
 
         def fake_register(db: object, **kwargs: object) -> object:
             calls.append(kwargs)
-            return type("Prediction", (), {"prediction_id": "pred-1"})()
+            prediction = type(
+                "Prediction",
+                (),
+                {
+                    "prediction_id": "pred-1",
+                    "evaluation_status": "PENDING",
+                    "evaluation_skip_reason": None,
+                },
+            )()
+            registered.append(prediction)
+            return prediction
+
+        def fake_reference_price(db: object, **kwargs: object) -> ReferencePrice | None:
+            if price_error is not None:
+                raise price_error
+            return base
 
         monkeypatch.setattr(PredictionManager, "register_prediction", staticmethod(fake_register))
+        monkeypatch.setattr(
+            "aicrypto.services.prediction_registration.get_reference_price",
+            fake_reference_price,
+        )
         result = register_from_report(
             object(),  # type: ignore[arg-type]  # fake 不碰 db
             analysis_run_id="run-1",
@@ -185,19 +210,19 @@ class TestRegisterFromReport:
             degraded_reason=degraded_reason,
             published_at=PUBLISHED,
         )
-        return result, calls
+        return result, calls, registered
 
     def test_invalid_horizon_skips_without_calling_manager(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        result, calls = self._register(monkeypatch, _content(horizon="24-48小时"))
+        result, calls, _ = self._register(monkeypatch, _content(horizon="24-48小时"))
         assert result is None
         assert calls == []
 
     def test_fuzzy_horizon_skips_without_calling_manager(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        result, calls = self._register(monkeypatch, _content(horizon="数小时至1日"))
+        result, calls, _ = self._register(monkeypatch, _content(horizon="数小时至1日"))
         assert result is None
         assert calls == []
 
@@ -205,7 +230,7 @@ class TestRegisterFromReport:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         probs = ScenarioProbability(up=0.5, down=0.3, flat=0.2)
-        result, calls = self._register(
+        result, calls, _ = self._register(
             monkeypatch, _content(bias="bearish", horizon="24小时", probs=probs)
         )
         assert result == "pred-1"
@@ -217,12 +242,55 @@ class TestRegisterFromReport:
         assert kwargs["prediction_window_end"] == PUBLISHED + dt.timedelta(hours=24)
         assert kwargs["expiry_at"] == kwargs["prediction_window_end"]
 
+    def test_published_at_is_passed_through(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # 发布时刻必须显式传给 manager，不能让它退回 run.finished_at / now
+        _, calls, _ = self._register(monkeypatch, _content())
+        assert calls[0]["published_at"] == PUBLISHED
+
+    def test_reference_price_is_frozen_from_shared_helper(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        base = ReferencePrice(
+            price=Decimal("42000.5"),
+            at=PUBLISHED - dt.timedelta(seconds=2),
+            source="market_trades",
+        )
+        _, calls, registered = self._register(monkeypatch, _content(), base=base)
+        assert calls[0]["reference_price"] == Decimal("42000.5")
+        assert calls[0]["reference_price_at"] == PUBLISHED - dt.timedelta(seconds=2)
+        assert registered[0].evaluation_status == "PENDING"
+        assert registered[0].evaluation_skip_reason is None
+
+    def test_missing_reference_price_marks_skipped_without_faking_price(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # 缺基准价：不回滚报告、不伪造价格，但显式标记 SKIPPED_NO_BASE
+        result, calls, registered = self._register(monkeypatch, _content(), base=None)
+        assert result == "pred-1"
+        assert calls[0]["reference_price"] is None
+        assert calls[0]["reference_price_at"] is None
+        assert registered[0].evaluation_status == "SKIPPED"
+        assert registered[0].evaluation_skip_reason == "SKIPPED_NO_BASE"
+
+    def test_reference_price_lookup_database_error_propagates(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # 取价查询的数据库故障不能被吞成「没有基准价」
+        with pytest.raises(RuntimeError, match="db down"):
+            self._register(monkeypatch, _content(), price_error=RuntimeError("db down"))
+
     def test_database_error_still_propagates(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # 只吞 horizon 格式错误；DB 故障必须照常抛出，让同事务回滚
         def boom(db: object, **kwargs: object) -> object:
             raise RuntimeError("db down")
 
         monkeypatch.setattr(PredictionManager, "register_prediction", staticmethod(boom))
+        monkeypatch.setattr(
+            "aicrypto.services.prediction_registration.get_reference_price",
+            lambda db, **kwargs: ReferencePrice(
+                price=Decimal("1"), at=PUBLISHED, source="market_trades"
+            ),
+        )
         with pytest.raises(RuntimeError, match="db down"):
             register_from_report(
                 object(),  # type: ignore[arg-type]

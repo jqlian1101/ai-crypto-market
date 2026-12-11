@@ -151,6 +151,41 @@ def test_register_signal_rejects_stale_reference_price(db_session: Session):
         )
 
 
+def test_prediction_reference_price_filters_unavailable_trades(db_session: Session):
+    """未来、迟到及非正价成交不能覆盖发布时可用的有效基准价。"""
+    from aicrypto.services.reference_price import get_reference_price
+
+    published = clock_now()
+    symbol = f"REF{uuid4().hex[:12].upper()}"
+    valid_at = published - timedelta(seconds=2)
+    for price, exchange_at, received_at in [
+        (Decimal("100"), valid_at, valid_at),
+        (Decimal("200"), published + timedelta(seconds=1), published),
+        (Decimal("300"), published - timedelta(seconds=8), published),
+        (Decimal("400"), published, published + timedelta(seconds=1)),
+        (Decimal("0"), published, published),
+    ]:
+        trade = _make_trade(
+            symbol=symbol,
+            market_type="SPOT",
+            price=price,
+            quantity=Decimal("1"),
+            trade_time=exchange_at,
+            is_taker_buy=True,
+        )
+        trade.received_at = received_at
+        db_session.add(trade)
+    db_session.flush()
+    reference = get_reference_price(
+        db_session,
+        symbol=symbol,
+        market_type="SPOT",
+        published_at=published,
+    )
+    assert reference is not None
+    assert reference.price == Decimal("100")
+
+
 def test_register_prediction(db_session: Session, mock_analysis_run):
     """应成功登记预测"""
     expiry_at = clock_now() + timedelta(hours=1)

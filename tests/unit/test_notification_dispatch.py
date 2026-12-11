@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -21,12 +21,20 @@ class FakeSession:
     _rows: list[Any] = field(default_factory=list)
     commits: int = 0
     mark_kwargs: list[dict[str, Any]] = field(default_factory=list)
+    preferences: Any = None
+    rollbacks: int = 0
 
     def scalars(self, _stmt: Any) -> list[Any]:
         return list(self._rows)
 
+    def get(self, _model: Any, _key: str) -> Any:
+        return self.preferences
+
     def commit(self) -> None:
         self.commits += 1
+
+    def rollback(self) -> None:
+        self.rollbacks += 1
 
 
 @dataclass(frozen=True)
@@ -57,6 +65,12 @@ def _settings(
         NOTIFY_DEDUP_TTL_SECONDS=dedup_ttl,
         NOTIFY_DAILY_QUOTA=quota,
     )
+
+
+@pytest.fixture(autouse=True)
+def _fixed_dispatch_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """状态机测试固定在免打扰窗口外，不依赖执行机器的 UTC 时间。"""
+    monkeypatch.setattr(dispatch, "now", lambda: dt.datetime(2026, 11, 20, 12, 0, tzinfo=dt.UTC))
 
 
 @pytest.fixture(autouse=True)
@@ -103,18 +117,10 @@ async def _run(
 
 
 def test_quiet_hours_supports_normal_and_overnight_ranges() -> None:
-    assert dispatch._in_quiet_hours(
-        "09:00-17:00", dt.datetime(2026, 11, 20, 12, 0)
-    )
-    assert not dispatch._in_quiet_hours(
-        "09:00-17:00", dt.datetime(2026, 11, 20, 18, 0)
-    )
-    assert dispatch._in_quiet_hours(
-        "22:00-07:00", dt.datetime(2026, 11, 20, 23, 0)
-    )
-    assert dispatch._in_quiet_hours(
-        "22:00-07:00", dt.datetime(2026, 11, 20, 6, 0)
-    )
+    assert dispatch._in_quiet_hours("09:00-17:00", dt.datetime(2026, 11, 20, 12, 0))
+    assert not dispatch._in_quiet_hours("09:00-17:00", dt.datetime(2026, 11, 20, 18, 0))
+    assert dispatch._in_quiet_hours("22:00-07:00", dt.datetime(2026, 11, 20, 23, 0))
+    assert dispatch._in_quiet_hours("22:00-07:00", dt.datetime(2026, 11, 20, 6, 0))
 
 
 async def test_deferred_event_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,7 +146,9 @@ async def test_quiet_hours_leaves_event_pending_without_quota_or_delivery(
 
     monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
     counts = await dispatch.deliver_pending_anomalies(
-        FakeSession(_rows=[ev]), object(), settings=settings  # type: ignore[arg-type]
+        FakeSession(_rows=[ev]),
+        object(),
+        settings=settings,  # type: ignore[arg-type]
     )
     assert ev.notification_status == "PENDING"
     assert counts["QUIET"] == 1
@@ -283,3 +291,388 @@ async def test_zero_revision_is_passed_explicitly(monkeypatch: pytest.MonkeyPatc
     _, _, session = await _run(monkeypatch, [ev], {"fp_zero": Outcome("SUCCESS")})
 
     assert session.mark_kwargs[0]["revision"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 偏好消费：daily_quota / channel_enabled / delivery_mode（PRD 22.4.4.2）
+# ---------------------------------------------------------------------------
+
+
+def _preferences(
+    *,
+    daily_quota: int = 60,
+    channel_enabled: dict[str, bool] | None = None,
+    delivery_mode: str = "broadcast",
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        daily_quota=daily_quota,
+        quiet_hours="00:00-07:00",
+        critical_bypass_quiet=False,
+        channel_enabled={"feishu": True} if channel_enabled is None else channel_enabled,
+        delivery_mode=delivery_mode,
+    )
+
+
+def test_plan_broadcast_targets_enabled_supported_channels() -> None:
+    plan = dispatch.plan_delivery(
+        severity="WARN",
+        channel_enabled={"feishu": True, "wecom_app": True},
+        delivery_mode="broadcast",
+    )
+    assert plan.targets == ["feishu"]
+    assert plan.reason == "OK"
+
+
+def test_plan_all_channels_disabled_suppresses() -> None:
+    plan = dispatch.plan_delivery(
+        severity="WARN",
+        channel_enabled={"feishu": False},
+        delivery_mode="broadcast",
+    )
+    assert plan.targets == []
+    assert plan.reason == "CHANNEL_DISABLED"
+
+
+def test_plan_only_unimplemented_channel_is_not_silently_sent_to_feishu() -> None:
+    """启用的是未实现渠道时不得静默改发飞书，否则用户以为消息走了别的渠道。"""
+    plan = dispatch.plan_delivery(
+        severity="WARN",
+        channel_enabled={"feishu": False, "wecom_app": True},
+        delivery_mode="broadcast",
+    )
+    assert plan.targets == []
+    assert plan.reason == "CHANNEL_UNSUPPORTED"
+
+
+def test_plan_first_success_respects_priority_and_supported_channels() -> None:
+    plan = dispatch.plan_delivery(
+        severity="WARN",
+        channel_enabled={"feishu": True, "wecom_app": True},
+        delivery_mode="first_success",
+        channel_priority=["wecom_app", "feishu"],
+    )
+    # wecom_app 未实现：跳过它找到下一个已实现渠道，而不是整个放弃。
+    assert plan.targets == ["feishu"]
+
+
+def test_plan_first_success_single_channel_same_as_broadcast() -> None:
+    broadcast = dispatch.plan_delivery(
+        severity="WARN", channel_enabled={"feishu": True}, delivery_mode="broadcast"
+    )
+    first = dispatch.plan_delivery(
+        severity="WARN", channel_enabled={"feishu": True}, delivery_mode="first_success"
+    )
+    assert broadcast.targets == first.targets == ["feishu"]
+
+
+def test_plan_severity_routing_to_unimplemented_channel_suppresses() -> None:
+    """路由到未实现渠道：抑制而非改发飞书（单渠道下的明确限制）。"""
+    plan = dispatch.plan_delivery(
+        severity="CRITICAL",
+        channel_enabled={"feishu": True, "wecom_app": True},
+        delivery_mode="severity_routing",
+        severity_routing={"CRITICAL": ["wecom_app"]},
+    )
+    assert plan.targets == []
+    assert plan.reason == "ROUTING_NO_TARGET"
+
+
+def test_plan_severity_routing_to_feishu_targets_feishu() -> None:
+    plan = dispatch.plan_delivery(
+        severity="INFO",
+        channel_enabled={"feishu": True},
+        delivery_mode="severity_routing",
+        severity_routing={"INFO": ["feishu"]},
+    )
+    assert plan.targets == ["feishu"]
+
+
+async def test_preferences_daily_quota_overrides_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """偏好表的 daily_quota 必须真正传给配额判定，而不是继续读 settings。"""
+    limits: list[int] = []
+
+    async def allow(redis: Any, **kwargs: Any) -> Any:
+        limits.append(kwargs["limit"])
+        from aicrypto.domain.anomaly.quota import QuotaDecision
+
+        return QuotaDecision(True, "OK")
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        return Outcome("SUCCESS")
+
+    async def fake_mark(redis: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(dispatch, "try_charge", allow)
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    monkeypatch.setattr(dispatch, "mark_delivered", fake_mark)
+
+    session = FakeSession(_rows=[_event("fp_pref_quota")], preferences=_preferences(daily_quota=7))
+    await dispatch.deliver_pending_anomalies(
+        session,  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        settings=_settings(quota=1000),  # type: ignore[arg-type]
+    )
+
+    assert limits == [7]
+
+
+async def test_channel_disabled_suppresses_without_quota_or_delivery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    charged: list[str] = []
+    delivered: list[str] = []
+
+    async def charge(redis: Any, **kwargs: Any) -> Any:
+        charged.append(kwargs["anomaly_event_id"])
+        from aicrypto.domain.anomaly.quota import QuotaDecision
+
+        return QuotaDecision(True, "OK")
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        delivered.append(event.fingerprint)
+        return Outcome("SUCCESS")
+
+    monkeypatch.setattr(dispatch, "try_charge", charge)
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+
+    ev = _event("fp_disabled")
+    session = FakeSession(_rows=[ev], preferences=_preferences(channel_enabled={"feishu": False}))
+    counts = await dispatch.deliver_pending_anomalies(
+        session,  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        settings=_settings(),  # type: ignore[arg-type]
+    )
+
+    assert ev.notification_status == "SUPPRESSED"
+    assert counts["SUPPRESSED"] == 1
+    assert charged == []
+    assert delivered == []
+
+
+async def test_severity_routing_without_supported_target_suppresses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delivered: list[str] = []
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        delivered.append(event.fingerprint)
+        return Outcome("SUCCESS")
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    settings = _settings()
+    settings.severity_routing = {"WARN": ["wecom_app"]}
+    settings.channel_priority = ["feishu"]
+
+    ev = _event("fp_routed_away")
+    session = FakeSession(
+        _rows=[ev],
+        preferences=_preferences(
+            channel_enabled={"feishu": True, "wecom_app": True},
+            delivery_mode="severity_routing",
+        ),
+    )
+    counts = await dispatch.deliver_pending_anomalies(
+        session,  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        settings=settings,  # type: ignore[arg-type]
+    )
+
+    assert ev.notification_status == "SUPPRESSED"
+    assert counts["SUPPRESSED"] == 1
+    assert delivered == []
+
+
+async def test_unexpected_exception_is_isolated_to_one_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """deliver_anomaly 抛出未预期异常时：本条 FAILED 并回滚，后续事件继续。"""
+    calls: list[str] = []
+
+    async def flaky(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        calls.append(event.fingerprint)
+        if event.fingerprint == "boom":
+            raise RuntimeError("渲染模板缺失变量")
+        return Outcome("SUCCESS")
+
+    async def fake_mark(redis: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", flaky)
+    monkeypatch.setattr(dispatch, "mark_delivered", fake_mark)
+
+    bad, good = _event("boom"), _event("ok_after")
+    session = FakeSession(_rows=[bad, good])
+    counts = await dispatch.deliver_pending_anomalies(
+        session,  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        settings=_settings(),  # type: ignore[arg-type]
+    )
+
+    assert calls == ["boom", "ok_after"]
+    assert bad.notification_status == "FAILED"
+    assert good.notification_status == "SENT"
+    assert counts["FAILED"] == 1
+    assert counts["SENT"] == 1
+    assert session.rollbacks == 1
+
+
+class ReplaySession(FakeSession):
+    """按主键返回对象的会话替身，用于死信重放。"""
+
+    objects: ClassVar[dict[tuple[str, str], Any]] = {}
+
+    def get(self, model: Any, key: str) -> Any:  # type: ignore[override]
+        return self.objects.get((model.__name__, key))
+
+
+def _dead_letter(*, resolved: bool = False, anomaly_event_id: str | None = "evt_dlq") -> Any:
+    return SimpleNamespace(
+        dead_letter_id="dlq_1",
+        notification_event_id="ntf_1",
+        resolution=None,
+        resolved_at=dt.datetime(2026, 11, 20) if resolved else None,
+    )
+
+
+def _status_event(anomaly_event_id: str | None) -> Any:
+    return SimpleNamespace(anomaly_event_id=anomaly_event_id)
+
+
+def _anomaly_for_replay() -> Any:
+    ev = _event("fp_dlq")
+    ev.notification_status = "FAILED"
+    return ev
+
+
+def _replay_session(
+    letter: Any, record: Any, anomaly: Any
+) -> ReplaySession:
+    from aicrypto.infrastructure.database.models.anomaly import AnomalyEvent
+    from aicrypto.infrastructure.database.models.notification import (
+        NotificationDeadLetter,
+        NotificationEvent,
+    )
+
+    session = ReplaySession()
+    session.objects = {
+        (NotificationDeadLetter.__name__, letter.dead_letter_id): letter,
+        (NotificationEvent.__name__, letter.notification_event_id): record,
+        (AnomalyEvent.__name__, record.anomaly_event_id): anomaly,
+    }
+    return session
+
+
+async def test_replay_dead_letter_success_marks_resolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        return Outcome("SUCCESS")
+
+    async def fake_mark(redis: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    monkeypatch.setattr(dispatch, "mark_delivered", fake_mark)
+
+    letter = _dead_letter()
+    anomaly = _anomaly_for_replay()
+    session = _replay_session(letter, _status_event(anomaly.anomaly_event_id), anomaly)
+
+    result = await dispatch.replay_dead_letter(
+        session,  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        "dlq_1",
+        settings=_settings(),  # type: ignore[arg-type]
+    )
+
+    assert result == "REPLAYED"
+    assert letter.resolution == "REPLAYED"
+    assert letter.resolved_at is not None
+    assert anomaly.notification_status == "SENT"
+
+
+async def test_replay_dead_letter_without_anomaly_is_unreplayable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """payload_ref 只是摘要：无关联异动事件时不能假装重发成功。"""
+    letter = _dead_letter()
+    session = _replay_session(letter, _status_event(None), None)
+
+    result = await dispatch.replay_dead_letter(
+        session,  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        "dlq_1",
+        settings=_settings(),  # type: ignore[arg-type]
+    )
+
+    assert result == "UNREPLAYABLE"
+    assert letter.resolution == "UNREPLAYABLE"
+    assert letter.resolved_at is not None
+
+
+async def test_replay_dead_letter_already_resolved_is_noop() -> None:
+    letter = _dead_letter(resolved=True)
+    session = _replay_session(letter, _status_event("evt_dlq"), _anomaly_for_replay())
+
+    result = await dispatch.replay_dead_letter(
+        session,  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        "dlq_1",
+        settings=_settings(),  # type: ignore[arg-type]
+    )
+
+    assert result == "ALREADY_RESOLVED"
+
+
+async def test_replay_dead_letter_failure_stays_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        return Outcome("FAILED", error="飞书 HTTP 500")
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+
+    letter = _dead_letter()
+    anomaly = _anomaly_for_replay()
+    session = _replay_session(letter, _status_event(anomaly.anomaly_event_id), anomaly)
+
+    result = await dispatch.replay_dead_letter(
+        session,  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        "dlq_1",
+        settings=_settings(),  # type: ignore[arg-type]
+    )
+
+    assert result == "REPLAY_FAILED"
+    assert letter.resolution == "REPLAY_FAILED"
+    assert letter.resolved_at is None
+
+
+async def test_preferences_quiet_hours_used_over_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """偏好表 quiet_hours 覆盖 settings：00:00-23:59 时固定时钟 12:00 处于静默。"""
+    delivered: list[str] = []
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        delivered.append(event.fingerprint)
+        return Outcome("SUCCESS")
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    settings = _settings()
+    settings.NOTIFY_QUIET_HOURS = "00:00-00:01"
+
+    ev = _event("fp_pref_quiet")
+    prefs = _preferences()
+    prefs.quiet_hours = "00:00-23:59"
+    counts = await dispatch.deliver_pending_anomalies(
+        FakeSession(_rows=[ev], preferences=prefs),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        settings=settings,  # type: ignore[arg-type]
+    )
+
+    assert counts["QUIET"] == 1
+    assert delivered == []
