@@ -47,14 +47,35 @@ export function useJobRun(runId: string): UseQueryResult<JobRun> {
 }
 
 // 通知投递
+//
+// 契约来源：`routers/v1/deliveries.py`（列表与详情）。
+// 字段名以后端为准，前端不自造别名（如 status/sent_at）。
+export type NotificationSeverity = "INFO" | "WARN" | "CRITICAL";
+export type NotificationDeliveryStatus =
+  | "SUCCESS"
+  | "PARTIAL"
+  | "FAILED"
+  | "RATE_LIMITED"
+  | "SKIPPED"
+  | "PENDING";
+
 export interface Notification {
   notification_event_id: string;
   event_type: string;
-  channel: "EMAIL" | "SLACK" | "WEBHOOK";
-  status: "PENDING" | "SENT" | "FAILED";
-  sent_at: string | null;
-  error_message: string | null;
+  severity: NotificationSeverity;
+  channel: string;
+  delivery_status: NotificationDeliveryStatus;
   created_at: string;
+  latency_ms: number | null;
+  retry_count: number;
+}
+
+export interface NotificationDetail extends Notification {
+  rendered_type: string;
+  response_code: string | null;
+  response_body: unknown;
+  is_test: boolean;
+  is_backfill: boolean;
 }
 
 export interface NotificationListResponse {
@@ -79,10 +100,10 @@ export function useNotifications(
   });
 }
 
-export function useNotification(notificationId: string): UseQueryResult<Notification> {
-  return usePollingQuery<Notification>({
+export function useNotification(notificationId: string): UseQueryResult<NotificationDetail> {
+  return usePollingQuery<NotificationDetail>({
     queryKey: ["notification", notificationId],
-    path: `/api/v1/notifications/deliveries/${notificationId}`,
+    path: `/api/v1/notifications/deliveries/${encodeURIComponent(notificationId)}`,
     intervalMs: 30 * 1000,
   });
 }

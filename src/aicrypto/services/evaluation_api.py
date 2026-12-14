@@ -526,6 +526,9 @@ class EvaluationApiService:
 
         Returns:
             排名列表
+
+        Raises:
+            AICryptoError: 数据库查询失败（不静默返回空列表）。
         """
         logger.info(
             "Fetching rule effectiveness ranking",
@@ -606,12 +609,17 @@ class EvaluationApiService:
             logger.info(f"Fetched {len(items)} rules for ranking")
             return items
 
+        except AICryptoError:
+            raise
         except Exception as e:
             logger.error(
                 f"Failed to fetch rule effectiveness ranking: {e!s}",
                 exc_info=True,
             )
-            return []
+            raise AICryptoError(
+                ErrorCode.COMMON_INTERNAL_ERROR,
+                message="获取规则有效性排行失败",
+            ) from e
 
     @staticmethod
     def get_asset_performance_heatmap(

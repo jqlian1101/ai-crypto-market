@@ -105,12 +105,21 @@ def _parse_quiet_hours(value: str) -> tuple[dt.time, dt.time] | None:
     return start, end
 
 
-def _in_quiet_hours(value: str, moment: dt.datetime) -> bool:
+def _in_quiet_hours(value: str, moment: dt.datetime, *, tz: dt.tzinfo = dt.UTC) -> bool:
+    """``moment`` 是否落在免打扰窗口 ``value`` 内。
+
+    ``value`` 是用户本地时间的 ``HH:MM-HH:MM``，因此必须先把 ``moment``
+    换算到用户时区 ``tz`` 再比较（PRD 22.4.4.2 v2.3：``NOTIFY_QUIET_HOURS``
+    按 ``APP_TIMEZONE`` 解释，与按 UTC 日重置的配额相互独立）。
+    无时区的 ``moment`` 按 UTC 解释，与 ``common.clock`` 的口径一致。
+    """
     parsed = _parse_quiet_hours(value)
     if parsed is None:
         return False
     start, end = parsed
-    current = moment.timetz().replace(tzinfo=None)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=dt.UTC)
+    current = moment.astimezone(tz).timetz().replace(tzinfo=None)
     if start == end:
         return True
     if start < end:
@@ -172,10 +181,29 @@ async def deliver_pending_anomalies(
     channel_priority = getattr(settings, "channel_priority", None)
     if callable(channel_priority):
         channel_priority = channel_priority()
+    # 免打扰按用户时区判定（PRD 22.4.4.2）：settings.timezone 由 APP_TIMEZONE 派生。
+    user_timezone = getattr(settings, "timezone", None) or dt.UTC
 
-    counts = {"SENT": 0, "SUPPRESSED": 0, "FAILED": 0, "DEFERRED": 0, "QUIET": 0}
+    counts = {"SENT": 0, "SUPPRESSED": 0, "FAILED": 0, "DEFERRED": 0, "QUIET": 0, "AGGREGATED": 0}
     for event in rows:
-        if _in_quiet_hours(quiet_hours, now()) and not (
+        push_mode = getattr(event, "push_mode", "PUSH")
+        if push_mode in ("AGGREGATE", "DIGEST"):
+            # AGGREGATE/DIGEST 事件**永不单独推送**（PRD 22.4.4 规则 1/2），
+            # 内容由后续汇总报告消费。这里必须**保持 PENDING**：
+            # 若置为 SUPPRESSED（终态），事件再也不会被扫描到，
+            # 汇总报告也就永远拿不到它——通知彻底消失。
+            # 不扣配额、不投递、不写去重/冷却键。
+            counts["AGGREGATED"] += 1
+            logger.info(
+                "anomaly_delivery_aggregated",
+                extra={
+                    "anomaly_event_id": event.anomaly_event_id,
+                    "push_mode": push_mode,
+                },
+            )
+            continue
+
+        if _in_quiet_hours(quiet_hours, now(), tz=user_timezone) and not (
             event.severity == "CRITICAL" and critical_bypass
         ):
             counts["QUIET"] += 1

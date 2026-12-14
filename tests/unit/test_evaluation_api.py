@@ -461,6 +461,13 @@ class TestDatabaseErrorsAreNotSwallowed:
         with pytest.raises(AICryptoError):
             EvaluationApiService.get_asset_performance_heatmap(db)
 
+    def test_rule_effectiveness_raises(self, frozen_clock) -> None:
+        """规则排行曾 ``return []`` 吞掉异常：DB 故障被渲染成「没有规则」，
+        用户看到的是一张空榜单而不是错误。必须与其它三个查询口径一致地抛出。"""
+        db = _FakeSession(error=RuntimeError("boom"))
+        with pytest.raises(AICryptoError):
+            EvaluationApiService.get_rule_effectiveness_ranking(db)
+
 
 # ============================================================================
 # aggregate_metrics_by_group

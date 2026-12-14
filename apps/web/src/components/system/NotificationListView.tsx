@@ -15,11 +15,12 @@ import type { Notification } from "./useSystemData";
 
 function getStatusColor(status: string): string {
   switch (status) {
-    case "SENT":
+    case "SUCCESS":
       return "bg-green-100 text-green-800";
     case "FAILED":
       return "bg-red-100 text-red-800";
     case "PENDING":
+    case "RATE_LIMITED":
       return "bg-yellow-100 text-yellow-800";
     default:
       return "bg-slate-100 text-slate-800";
@@ -75,13 +76,13 @@ export function NotificationListView() {
       ),
     },
     {
-      key: "status",
+      key: "delivery_status",
       header: "状态",
       render: (row) => (
         <span
-          className={`inline-block rounded px-2 py-1 text-xs font-semibold ${getStatusColor(row.status)}`}
+          className={`inline-block rounded px-2 py-1 text-xs font-semibold ${getStatusColor(row.delivery_status)}`}
         >
-          {row.status}
+          {row.delivery_status}
         </span>
       ),
     },
@@ -91,9 +92,9 @@ export function NotificationListView() {
       render: (row) => new Date(row.created_at).toLocaleString("zh-CN"),
     },
     {
-      key: "sent_at",
-      header: "投递时间",
-      render: (row) => (row.sent_at ? new Date(row.sent_at).toLocaleString("zh-CN") : "—"),
+      key: "latency_ms",
+      header: "延迟",
+      render: (row) => (row.latency_ms == null ? "—" : `${row.latency_ms} ms`),
     },
   ];
 
@@ -111,6 +112,7 @@ export function NotificationListView() {
           <ResourcePage
             query={query}
             emptyReason="暂无通知记录"
+            isEmpty={(data) => data.items.length === 0}
             className="rounded border border-slate-200 bg-white p-4"
           >
             {() => (

@@ -10,6 +10,7 @@ import datetime as dt
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, ClassVar
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -56,7 +57,11 @@ def _event(fp: str, revision: int = 0) -> SimpleNamespace:
 
 
 def _settings(
-    critical: int = 300, warn: int = 1800, dedup_ttl: int = 86400, quota: int = 1000
+    critical: int = 300,
+    warn: int = 1800,
+    dedup_ttl: int = 86400,
+    quota: int = 1000,
+    timezone: dt.tzinfo = dt.UTC,
 ) -> SimpleNamespace:
     """仅含投递编排所需字段的配置替身（TTL 与配额必须显式给出，不得依赖默认值）。"""
     return SimpleNamespace(
@@ -64,6 +69,7 @@ def _settings(
         NOTIFY_COOLDOWN_WARN_SECONDS=warn,
         NOTIFY_DEDUP_TTL_SECONDS=dedup_ttl,
         NOTIFY_DAILY_QUOTA=quota,
+        timezone=timezone,
     )
 
 
@@ -153,6 +159,140 @@ async def test_quiet_hours_leaves_event_pending_without_quota_or_delivery(
     assert ev.notification_status == "PENDING"
     assert counts["QUIET"] == 1
     assert delivered == []
+
+
+# ---------------------------------------------------------------------------
+# 免打扰按用户时区判定（PRD 22.4.4.2 v2.3：NOTIFY_QUIET_HOURS 按 APP_TIMEZONE 解释）
+# ---------------------------------------------------------------------------
+
+
+async def test_quiet_hours_are_judged_in_user_timezone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """用户时区 Asia/Shanghai 的 20:00 处于 18:00-23:00 静默窗口内。
+
+    固定时钟是 UTC 12:00（= 上海 20:00）。按 UTC 判定会落在窗口外而放行，
+    按用户时区判定才落在窗口内。这正是 PRD 22.4.4.2 的时区约定。
+    """
+    shanghai = ZoneInfo("Asia/Shanghai")
+    settings = _settings(timezone=shanghai)
+    settings.NOTIFY_QUIET_HOURS = "18:00-23:00"
+    delivered: list[str] = []
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        delivered.append(event.fingerprint)
+        return Outcome("SUCCESS")
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    counts = await dispatch.deliver_pending_anomalies(
+        FakeSession(_rows=[_event("fp_tz_in")]),
+        object(),  # type: ignore[arg-type]
+        settings=settings,  # type: ignore[arg-type]
+    )
+    assert counts["QUIET"] == 1
+    assert delivered == []
+
+
+async def test_quiet_hours_outside_user_timezone_window_delivers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """用户时区 Asia/Shanghai 的 20:00 不在 09:00-17:00 窗口内：必须投递。
+
+    与上一条构成一对：不能只判窗口内，也不能把一切判成静默。
+    """
+    shanghai = ZoneInfo("Asia/Shanghai")
+    settings = _settings(timezone=shanghai)
+    settings.NOTIFY_QUIET_HOURS = "09:00-17:00"
+    delivered: list[str] = []
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        delivered.append(event.fingerprint)
+        return Outcome("SUCCESS")
+
+    async def fake_mark(redis: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    monkeypatch.setattr(dispatch, "mark_delivered", fake_mark)
+    counts = await dispatch.deliver_pending_anomalies(
+        FakeSession(_rows=[_event("fp_tz_out")]),
+        object(),  # type: ignore[arg-type]
+        settings=settings,  # type: ignore[arg-type]
+    )
+    assert counts["QUIET"] == 0
+    assert delivered == ["fp_tz_out"]
+
+
+def test_in_quiet_hours_converts_aware_moment_to_given_tz() -> None:
+    """带时区的时刻按给定时区换算后再比较，无时区输入按 UTC 解释。"""
+    utc = dt.UTC
+    shanghai = dt.timezone(dt.timedelta(hours=8))
+    # UTC 12:00 = 上海 20:00
+    moment = dt.datetime(2026, 11, 20, 12, 0, tzinfo=utc)
+    assert dispatch._in_quiet_hours("09:00-17:00", moment, tz=utc) is True
+    assert dispatch._in_quiet_hours("09:00-17:00", moment, tz=shanghai) is False
+    assert dispatch._in_quiet_hours("18:00-23:00", moment, tz=shanghai) is True
+    # 无时区输入按 UTC 解释（与 common.clock 的口径一致），不得静默按本机时区。
+    naive = dt.datetime(2026, 11, 20, 12, 0)
+    assert dispatch._in_quiet_hours("09:00-17:00", naive, tz=utc) is True
+    assert dispatch._in_quiet_hours("09:00-17:00", naive, tz=shanghai) is False
+
+
+# ---------------------------------------------------------------------------
+# AGGREGATE 事件不得被抑制（PRD 22.4.4 规则 1：永不单独推送，内容进汇总报告）
+# ---------------------------------------------------------------------------
+
+
+async def test_aggregate_event_is_held_for_digest_not_suppressed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``push_mode=AGGREGATE`` 的事件既不单独投递，也**不得**置为 SUPPRESSED。
+
+    SUPPRESSED 是终态：一旦写入，事件永远不会再被扫描到，
+    它的内容也就永远进不了下一个汇总报告——通知彻底消失。
+    正确状态是保持在 PENDING 由汇总报告消费，且不扣配额、不投递。
+    """
+    delivered: list[str] = []
+    charged: list[str] = []
+
+    async def fake_deliver(db: Any, redis: Any, event: Any, *, settings: Any) -> Outcome:
+        delivered.append(event.fingerprint)
+        return Outcome("SUCCESS")
+
+    async def charge(redis: Any, **kwargs: Any) -> Any:
+        charged.append(kwargs["anomaly_event_id"])
+        from aicrypto.domain.anomaly.quota import QuotaDecision
+
+        return QuotaDecision(True, "OK")
+
+    monkeypatch.setattr(dispatch, "deliver_anomaly", fake_deliver)
+    monkeypatch.setattr(dispatch, "try_charge", charge)
+
+    ev = _event("fp_agg")
+    ev.push_mode = "AGGREGATE"
+    counts = await dispatch.deliver_pending_anomalies(
+        FakeSession(_rows=[ev]),
+        object(),  # type: ignore[arg-type]
+        settings=_settings(),  # type: ignore[arg-type]
+    )
+
+    assert ev.notification_status == "PENDING"
+    assert counts["AGGREGATED"] == 1
+    assert counts["SUPPRESSED"] == 0
+    assert delivered == []
+    assert charged == []
+
+
+async def test_push_event_still_delivered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """对照：``push_mode=PUSH`` 的事件照常投递，AGGREGATE 分支不得误伤它。"""
+    ev = _event("fp_push")
+    ev.push_mode = "PUSH"
+    counts, marked, _ = await _run(monkeypatch, [ev], {"fp_push": Outcome("SUCCESS")})
+
+    assert ev.notification_status == "SENT"
+    assert counts["SENT"] == 1
+    assert counts["AGGREGATED"] == 0
+    assert marked == ["fp_push"]
 
 
 async def test_success_marks_sent_and_writes_redis(monkeypatch: pytest.MonkeyPatch) -> None:

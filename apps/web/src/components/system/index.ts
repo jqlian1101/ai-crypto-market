@@ -8,9 +8,13 @@ export type {
   JobRun,
   JobRunListResponse,
   Notification,
+  NotificationDetail,
   NotificationListResponse,
+  NotificationDeliveryStatus,
+  NotificationSeverity,
 } from "./useSystemData";
 export { JobRunListView } from "./JobRunListView";
 export { NotificationListView } from "./NotificationListView";
+export { NotificationDetailView } from "./NotificationDetailView";
 export { SystemOverviewView } from "./SystemOverviewView";
 export { NotificationPrefsView } from "./NotificationPrefsView";
